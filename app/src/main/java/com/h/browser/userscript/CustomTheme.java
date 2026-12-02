@@ -103,7 +103,12 @@ public final class CustomTheme {
         if (web == null || url == null) {
             return;
         }
-        if (url.startsWith("v://") || url.startsWith("data:") || url.startsWith("about:")) {
+        if (url.startsWith("v://")) {
+            // 只有网页版主页接受主题包 CSS/JS，其余内部页保持原样
+            if (!url.startsWith("v://home")) {
+                return;
+            }
+        } else if (url.startsWith("data:") || url.startsWith("about:")) {
             return;
         }
         String css = cssEnabled() ? css() : "";

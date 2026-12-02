@@ -20,6 +20,8 @@ public final class HMarkView extends View {
     private final RectF rect = new RectF();
     private final float density;
     private float scale = 1f;
+    private int colorStart = 0xFF5BE7F0;
+    private int colorEnd = 0xFF00A7B5;
 
     public HMarkView(Context context) {
         super(context);
@@ -30,6 +32,16 @@ public final class HMarkView extends View {
     public void setScale(float value) {
         scale = value;
         requestLayout();
+    }
+
+    /** 主页皮肤切换品牌色。 */
+    public void setColors(int start, int end) {
+        if (colorStart == start && colorEnd == end) {
+            return;
+        }
+        colorStart = start;
+        colorEnd = end;
+        invalidate();
     }
 
     @Override
@@ -43,7 +55,7 @@ public final class HMarkView extends View {
         canvas.scale(scale, scale);
         float s = density;
         paint.setShader(new LinearGradient(10 * s, 6 * s, 62 * s, 54 * s,
-                0xFF5BE7F0, 0xFF00A7B5, Shader.TileMode.CLAMP));
+                colorStart, colorEnd, Shader.TileMode.CLAMP));
         float r = 3.2f * s;
         rect.set(10 * s, 6 * s, 28 * s, 54 * s);
         canvas.drawRoundRect(rect, r, r, paint);

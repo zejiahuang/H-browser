@@ -9,7 +9,6 @@ import com.h.browser.core.BrowserActivity;
 import com.h.browser.data.Db;
 import com.h.browser.data.Prefs;
 import com.h.browser.widget.BaseSearchWidget;
-
 public class NativeBridge {
 
     private final BrowserActivity activity;
@@ -51,7 +50,19 @@ public class NativeBridge {
         if (!trusted()) {
             return;
         }
-        new Thread(() -> Db.get(activity).removeBookmark(id)).start();
+        new Thread(() -> {
+            Db db = Db.get(activity);
+            final Db.Item item = db.bookmark(id);
+            db.removeBookmark(id);
+            if (item == null) {
+                return;
+            }
+            activity.runOnUiThread(() -> UndoBar.show(activity,
+                    "已删除书签「" + label(item) + "」", "撤销", () -> new Thread(() -> {
+                        Db.get(activity).addBookmark(item.title, item.url, item.folder);
+                        activity.runOnUiThread(activity::reloadInternal);
+                    }).start()));
+        }).start();
     }
 
     @JavascriptInterface
@@ -59,7 +70,88 @@ public class NativeBridge {
         if (!trusted()) {
             return;
         }
-        new Thread(() -> Db.get(activity).removeHistory(id)).start();
+        new Thread(() -> {
+            Db db = Db.get(activity);
+            final Db.Item item = db.historyItem(id);
+            db.removeHistory(id);
+            activity.runOnUiThread(activity::reloadInternal);
+            if (item == null) {
+                return;
+            }
+            activity.runOnUiThread(() -> UndoBar.show(activity,
+                    "已删除浏览记录", "撤销", () -> new Thread(() -> {
+                        Db.get(activity).addHistoryAt(item.title, item.url, item.time);
+                        activity.runOnUiThread(activity::reloadInternal);
+                    }).start()));
+        }).start();
+    }
+
+    private static String label(Db.Item item) {
+        return item.title == null || item.title.isEmpty() ? item.url : item.title;
+    }
+
+    @JavascriptInterface
+    public void addFolder(final String name, final long parent) {
+        if (!trusted()) {
+            return;
+        }
+        new Thread(() -> {
+            Db.get(activity).addFolder(name, parent);
+            activity.runOnUiThread(activity::reloadInternal);
+        }).start();
+    }
+
+    @JavascriptInterface
+    public void renameFolder(final long id, final String name) {
+        if (!trusted()) {
+            return;
+        }
+        new Thread(() -> {
+            Db.get(activity).renameFolder(id, name);
+            activity.runOnUiThread(activity::reloadInternal);
+        }).start();
+    }
+
+    @JavascriptInterface
+    public void deleteFolder(final long id) {
+        if (!trusted()) {
+            return;
+        }
+        new Thread(() -> {
+            Db.get(activity).deleteFolder(id);
+            activity.runOnUiThread(activity::reloadInternal);
+        }).start();
+    }
+
+    @JavascriptInterface
+    public void moveBookmark(final long id, final long folder) {
+        if (!trusted()) {
+            return;
+        }
+        new Thread(() -> {
+            Db.get(activity).moveBookmark(id, folder);
+            activity.runOnUiThread(activity::reloadInternal);
+        }).start();
+    }
+
+    @JavascriptInterface
+    public void renameBookmark(final long id, final String title) {
+        if (!trusted()) {
+            return;
+        }
+        new Thread(() -> {
+            Db.get(activity).renameBookmark(id, title);
+            activity.runOnUiThread(activity::reloadInternal);
+        }).start();
+    }
+
+    @JavascriptInterface
+    public void setSkin(final String id) {
+        if (!trusted()) {
+            return;
+        }
+        Prefs.setSkinId(id);
+        activity.applySkin();
     }
 
     @JavascriptInterface
@@ -202,5 +294,65 @@ public class NativeBridge {
             return;
         }
         activity.runOnUiThread(activity::reloadInternal);
+    }
+
+    /** 主页：打开浏览器菜单 / 标签页。 */
+    @JavascriptInterface
+    public void openMenu() {
+        if (!trusted()) {
+            return;
+        }
+        activity.openPageMenu();
+    }
+
+    @JavascriptInterface
+    public void openTabs() {
+        if (!trusted()) {
+            return;
+        }
+        activity.openPageTabs();
+    }
+
+    /** 主页长按宫格：原生快捷站点面板（新标签/无痕/固定/移除）。 */
+    @JavascriptInterface
+    public void siteMenu(final String url, final String title, final boolean pinned) {
+        if (!trusted()) {
+            return;
+        }
+        activity.runOnUiThread(() -> activity.showHomeSiteMenu(url, title, pinned));
+    }
+
+    @JavascriptInterface
+    public void pinSite(final String url, final String title) {
+        if (!trusted()) {
+            return;
+        }
+        activity.runOnUiThread(() -> activity.pinHomeSite(url, title));
+    }
+
+    @JavascriptInterface
+    public void removePin(final String url) {
+        if (!trusted()) {
+            return;
+        }
+        activity.runOnUiThread(() -> activity.removeHomeSite(url));
+    }
+
+    /** 主页搜索框联想：结果通过网页里的 window.__hSuggest 回传。 */
+    @JavascriptInterface
+    public void homeSuggest(final String query) {
+        if (!trusted()) {
+            return;
+        }
+        activity.runOnUiThread(() -> activity.homeSuggest(query));
+    }
+
+    /** 主页轻提示（编辑态点到非固定项时用）。 */
+    @JavascriptInterface
+    public void hint(final String text) {
+        if (!trusted()) {
+            return;
+        }
+        activity.runOnUiThread(() -> activity.toast(text));
     }
 }

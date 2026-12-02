@@ -35,6 +35,11 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
     private MultiFormatReader reader;
     private volatile boolean decoding;
     private boolean previewing;
+    private boolean cameraUnavailable;
+    private boolean torchOn;
+    private TextView torchButton;
+    private TextView hintView;
+    private static final int REQ_GALLERY = 2101;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -49,11 +54,37 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
         hint.setTextSize(16);
         hint.setGravity(Gravity.CENTER);
         hint.setBackgroundColor(0x66000000);
+        hintView = hint;
         FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM);
-        hint.setPadding(0, 24, 0, 48);
+        hint.setPadding(0, dp(12), 0, dp(24));
         root.addView(hint, hintParams);
+
+        // 全屏取景页没有标题栏，左上角留一个明确的退出入口，避免只能靠系统返回键
+        TextView close = actionButton("关闭");
+        close.setOnClickListener(v -> finish());
+        FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.START);
+        closeParams.leftMargin = dp(16);
+        closeParams.topMargin = dp(40);
+        root.addView(close, closeParams);
+
+        android.widget.LinearLayout actions = new android.widget.LinearLayout(this);
+        actions.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER);
+        torchButton = actionButton("手电筒");
+        torchButton.setOnClickListener(v -> toggleTorch());
+        TextView gallery = actionButton("相册");
+        gallery.setOnClickListener(v -> pickFromGallery());
+        actions.addView(torchButton);
+        actions.addView(gallery);
+        FrameLayout.LayoutParams actionParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        actionParams.bottomMargin = 130;
+        root.addView(actions, actionParams);
         setContentView(root);
 
         reader = new MultiFormatReader();
@@ -93,7 +124,103 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
         release();
     }
 
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private TextView actionButton(String label) {
+        TextView view = new TextView(this);
+        view.setText(label);
+        view.setTextColor(Color.WHITE);
+        view.setTextSize(15);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(dp(18), dp(8), dp(18), dp(8));
+        android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0x66000000);
+        bg.setCornerRadius(dp(20));
+        view.setBackground(bg);
+        android.widget.LinearLayout.LayoutParams params =
+                new android.widget.LinearLayout.LayoutParams(
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.setMargins(12, 0, 12, 0);
+        view.setLayoutParams(params);
+        return view;
+    }
+
+    private void toggleTorch() {
+        if (camera == null) {
+            Toast.makeText(this, "相机未就绪", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            Camera.Parameters parameters = camera.getParameters();
+            java.util.List<String> modes = parameters.getSupportedFlashModes();
+            if (modes == null || !modes.contains(Camera.Parameters.FLASH_MODE_TORCH)) {
+                Toast.makeText(this, "该设备不支持手电筒", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            torchOn = !torchOn;
+            parameters.setFlashMode(torchOn
+                    ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
+            camera.setParameters(parameters);
+            if (torchButton != null) {
+                torchButton.setText(torchOn ? "关闭手电筒" : "手电筒");
+            }
+        } catch (Throwable t) {
+            Toast.makeText(this, "手电筒切换失败", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void pickFromGallery() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("image/*");
+            startActivityForResult(intent, REQ_GALLERY);
+        } catch (Throwable t) {
+            Toast.makeText(this, "无法打开相册", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_GALLERY || resultCode != Activity.RESULT_OK
+                || data == null || data.getData() == null) {
+            return;
+        }
+        try {
+            android.graphics.Bitmap bitmap = android.provider.MediaStore.Images.Media
+                    .getBitmap(getContentResolver(), data.getData());
+            if (bitmap == null) {
+                Toast.makeText(this, "无法读取图片", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            int width = bitmap.getWidth();
+            int height = bitmap.getHeight();
+            int[] pixels = new int[width * height];
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+            com.google.zxing.RGBLuminanceSource source =
+                    new com.google.zxing.RGBLuminanceSource(width, height, pixels);
+            BinaryBitmap binary = new BinaryBitmap(new HybridBinarizer(source));
+            String text = reader.decodeWithState(binary).getText();
+            reader.reset();
+            if (text == null || text.isEmpty()) {
+                Toast.makeText(this, "图片里没有识别到二维码", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            succeed(text);
+        } catch (Throwable t) {
+            Toast.makeText(this, "识别失败：请换一张更清晰的图片", Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void openCamera(SurfaceHolder holder) {
+        if (cameraUnavailable) {
+            return;
+        }
         try {
             camera = Camera.open();
             Camera.Parameters parameters = camera.getParameters();
@@ -112,10 +239,19 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
             camera.setPreviewCallback(this);
             camera.startPreview();
             previewing = true;
+            if (torchOn) {
+                Camera.Parameters torch = camera.getParameters();
+                torch.setFlashMode(Camera.Parameters.FLASH_MODE_TORCH);
+                camera.setParameters(torch);
+            }
         } catch (Throwable t) {
-            Toast.makeText(this, "无法打开相机：" + t.getMessage(), Toast.LENGTH_LONG).show();
+            // 相机不可用时不要直接退出：保留“相册”入口，用户仍可从图片识别
+            if (hintView != null) {
+                hintView.setText("无法使用相机，可点「相册」选择二维码图片");
+            }
+            Toast.makeText(this, "无法打开相机", Toast.LENGTH_LONG).show();
+            cameraUnavailable = true;
             release();
-            finish();
         }
     }
 

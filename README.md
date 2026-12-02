@@ -3,34 +3,40 @@
 一个用 **Java + Material 3 Expressive** 编写的轻量 Android 浏览器。系统 WebView 内核，无 native 库、无遥测、无私有云依赖。
 
 - 包名：`com.h.browser`
-- 版本：0.2.0
-- `minSdk 19` / `targetSdk 36` / `compileSdk 36`
+- 版本：0.6.2
+- `minSdk 21` / `targetSdk 36` / `compileSdk 36`
 - 纯 Java，单一 APK 支持 armeabi-v7a / arm64-v8a / x86 / x86_64
 
 ## 功能
 
 | 模块 | 说明 |
 |---|---|
-| 多标签 | 最多 12 个标签，标签切换面板，无痕标签 |
+| 多标签 | 最多 12 个标签，列表/缩略图网格两种面板，左滑关闭、最近关闭与 3 秒撤销，无痕标签（系统 WebView 支持时使用独立 Profile 存储） |
+| 地址栏 | 可置顶或置底；https/http 安全标识；长按粘贴并前往、复制网址、二维码、刷新；书签/历史/搜索三类输入建议，默认 Bing 联想（可关闭） |
+| 手势 | 边缘滑动前进后退或切换标签；双击底栏回顶部；上滑工具栏打开菜单；工具栏按钮长按增强；双击返回退出 |
+| 主页 | 网页渲染的主页（可切回原生 Logo + 胶囊），快捷站点宫格、最近访问与固定站点，跟随皮肤与背景图 |
 | 广告拦截 | hosts 规则 + 元素隐藏 + `@@` 例外；默认订阅 EasyList China，可换任意订阅地址 |
-| 用户脚本 | 解析 `==UserScript==` 元数据，提供 `GM_setValue/getValue/deleteValue/addStyle/xmlhttpRequest` |
-| 阅读模式 | 注入正文提取脚本，独立阅读界面，字号与背景可切换 |
-| AI 助手 | OpenAI 兼容 `/chat/completions`，SSE 流式输出，可携带当前页面正文 |
-| 翻译 | LibreTranslate 风格 POST 或含 `%s` 的 GET 模板 |
-| 朗读 | 系统 TextToSpeech + 前台服务，通知栏可停止 |
-| 媒体嗅探 | 捕获页面中的 mp4/m3u8/mp3 等地址，支持复制与打开 |
-| 下载 | 系统 DownloadManager，下载列表可查看进度、打开、删除 |
+| 用户脚本 | document-start 注入；解析 `==UserScript==` 元数据，提供 `GM_setValue/getValue/deleteValue/addStyle/xmlhttpRequest/notification/openInTab/download/menu` |
+| 扩展 | 轻量扩展运行时：manifest + content scripts + popup，管理页可启用/停用 |
+| 翻译 | 单段翻译 + 整页翻译（分批回填、可恢复原文、内存 LRU 缓存） |
+| 朗读 | 系统 TextToSpeech + 前台服务，按段落切分，通知栏支持上一段/暂停/继续/停止 |
+| 阅读模式 | 注入正文提取脚本（支持懒加载图片），独立阅读界面，字号与背景可持久化 |
+| 主题包 | 分站点 CSS / JS 注入；zip 主题包与单文件 css/js 导入、启用停用、内置编辑器与导出 |
+| 画中画 | 视频画中画；全屏播放时左右调亮度、上下调音量 |
+| AI 助手 | OpenAI 兼容 `/chat/completions`，SSE 流式输出，Markdown 渲染、停止/重试、按需带入页面正文 |
+| 资源嗅探 | 捕获页面中的 mp4/m3u8/mp3 等地址，支持筛选、复制全部与系统播放器 |
+| 下载 | 系统 DownloadManager，暂停/继续/重试/分享/安装 APK |
 | PDF | `PdfRenderer` 内置逐页渲染，低版本回退系统应用 |
-| 扫码 | Camera1 + ZXing core，识别二维码/条形码并打开 |
-| 密码库 | AES-GCM + Android Keystore，填充时可用生物识别解锁 |
-| WebDAV | 手写 Basic Auth + PUT/GET，备份/合并书签、历史与首页设置 |
-| 内部页 | `v://home`、`v://bookmarks`、`v://history`、`v://log`、`v://skins`、`v://about` |
+| 扫码 | Camera1 + ZXing core，支持手电筒与相册识别 |
+| 密码库 | AES-GCM + Android Keystore，生物识别解锁，CSV 导入/导出 |
+| WebDAV | 手写 Basic Auth + PUT/GET，上传前保留远端副本并校验，恢复为合并语义 |
+| 内部页 | `v://home`、`v://bookmarks`、`v://history`、`v://log`、`v://privacy`、`v://skins`、`v://about` |
 | 外观 | MD3 氢青配色、明暗主题、edge-to-edge |
-| 主页皮肤 | 内置三套原创皮肤；兼容 Via 的 HTML + CSS 主题包（JSON 地址或 .zip 导入），`window.open` 自动打开新标签 |
-| 皮肤中心 | `v://skins`：外观设置、皮肤切换/删除、在线索引「发现」页（默认 BetterVia 索引，按需下载，不内置第三方资源） |
-| 莫奈取色 | Android 12+：跟随壁纸、从当前皮肤预览取色、自定义 `#RRGGBB`、关闭回落氢青；小组件同步刷新 |
-| 工具栏 | 后退/前进/主页/刷新/标签/新标签/菜单 自由排序与显隐，菜单固定保留 |
-| 快捷交互 | 左右边缘滑动前进/后退，下拉刷新，地址栏一键清空 |
+| 主页皮肤 | 内置三套原创皮肤（氢青/深空/纸白），`v://skins` 可切换 |
+| 莫奈取色 | Android 12+ 可选，跟随壁纸强调色，关闭回落氢青 |
+| 多语言 | 运行时词典（简体中文 / English），覆盖主界面、设置与内部页 |
+| 工具栏 | 后退/前进/主页/标签/新标签/书签/下载/分享/搜索/页内查找/设置/AI 自由排序与显隐，最多 6 个，菜单固定保留；刷新/停止由地址栏右侧按钮承担 |
+| 快捷交互 | 下拉刷新、地址栏一键清空、错误页按类型给出建议并自动重试一次、加载超 30 秒可停止 |
 | 页内查找 | 页内高亮、上一处/下一处、命中计数 |
 | 网页字号 | 80%–200% 缩放，实时应用并持久化 |
 | 数据迁移 | Netscape HTML 书签导出/导入，HTML 历史导出（SAF，无存储权限） |

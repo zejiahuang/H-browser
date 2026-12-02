@@ -50,17 +50,20 @@ public final class BackupArchive {
             "privacy_fp", "privacy_fp_canvas", "privacy_fp_webgl", "privacy_fp_audio",
             "privacy_fp_fonts", "privacy_fp_fallback", "privacy_fp_exempt",
             "screen_orientation", "glass_style", "glass_material", "progressive_blur",
-            "settings_wallpaper", "clear_on_exit", "state_restore"
+            "settings_wallpaper", "clear_on_exit", "state_restore",
+            "language", "skin_id", "monet", "home_bg", "reader_font", "reader_theme",
+            "tabs_json", "tabs_current"
     };
 
     public static final class Summary {
         public int bookmarks;
+        public int history;
         public int scripts;
         public int subs;
         public int cookies;
 
         public String message() {
-            return "书签 " + bookmarks + " · 脚本 " + scripts
+            return "书签 " + bookmarks + " · 历史 " + history + " · 脚本 " + scripts
                     + " · 订阅 " + subs + " · Cookie " + cookies;
         }
     }
@@ -74,19 +77,37 @@ public final class BackupArchive {
 
     public static JSONObject encode(Context context) throws Exception {
         JSONObject root = new JSONObject();
-        root.put("version", 2);
+        root.put("version", 3);
         root.put("time", System.currentTimeMillis());
         root.put("homepage", Prefs.homepage());
         root.put("searchEngine", Prefs.searchEngine());
         Db db = Db.get(context);
+        JSONArray folders = new JSONArray();
+        java.util.Map<Long, String> folderNames = new java.util.HashMap<>();
+        List<Db.Folder> folderList = db.folders();
+        for (Db.Folder folder : folderList) {
+            folderNames.put(folder.id, folder.name);
+        }
+        for (Db.Folder folder : folderList) {
+            if (folder.id == Db.ROOT_FOLDER) {
+                continue;
+            }
+            folders.put(new JSONObject().put("name", folder.name)
+                    .put("parent", folder.parent == Db.ROOT_FOLDER || folder.parent == 0
+                            ? "" : folderNames.containsKey(folder.parent)
+                            ? folderNames.get(folder.parent) : ""));
+        }
+        root.put("folders", folders);
         JSONArray bookmarks = new JSONArray();
         for (Db.Item item : db.bookmarks(10000)) {
             bookmarks.put(new JSONObject().put("title", item.title).put("url", item.url)
-                    .put("time", item.time));
+                    .put("time", item.time)
+                    .put("folder", folderNames.containsKey(item.folder)
+                            ? folderNames.get(item.folder) : ""));
         }
         root.put("bookmarks", bookmarks);
         JSONArray history = new JSONArray();
-        for (Db.Item item : db.history(500)) {
+        for (Db.Item item : db.history(3000)) {
             history.put(new JSONObject().put("title", item.title).put("url", item.url)
                     .put("time", item.time));
         }
@@ -95,6 +116,22 @@ public final class BackupArchive {
         root.put("scripts", encodeScripts());
         root.put("adblock", encodeAdblock(context));
         root.put("cookies", captureCookies(bookmarks, history));
+        JSONArray tabs = new JSONArray();
+        try {
+            JSONArray raw = new JSONArray(Prefs.get().getString("tabs_json", "[]"));
+            for (int i = 0; i < raw.length(); i++) {
+                JSONObject tab = raw.optJSONObject(i);
+                if (tab == null) {
+                    continue;
+                }
+                tabs.put(new JSONObject().put("url", tab.optString("url"))
+                        .put("title", tab.optString("title"))
+                        .put("scroll", tab.optInt("scroll")));
+            }
+        } catch (Throwable ignored) {
+        }
+        root.put("tabs", tabs);
+        root.put("tabsCurrent", Prefs.get().getInt("tabs_current", 0));
         return root;
     }
 
@@ -104,6 +141,9 @@ public final class BackupArchive {
         for (int i = 0; i < CATEGORY_KEYS.length; i++) {
             if ((categories & (1 << i)) == 0) {
                 root.remove(CATEGORY_KEYS[i]);
+                if (i == 0) {
+                    root.remove("folders");
+                }
             }
         }
         return root.toString();
@@ -147,11 +187,16 @@ public final class BackupArchive {
 
     public static Summary restore(Context context, JSONObject root) throws Exception {
         Summary summary = new Summary();
-        summary.bookmarks = restoreBookmarks(context, root.optJSONArray("bookmarks"));
+        autoBackup(context);
+        restoreFolders(context, root.optJSONArray("folders"));
+        java.util.Map<String, Long> folders = folderIds(context);
+        summary.bookmarks = restoreBookmarks(context, root.optJSONArray("bookmarks"), folders);
+        summary.history = restoreHistory(context, root.optJSONArray("history"));
         applySettings(root.optJSONObject("settings"));
         summary.scripts = restoreScripts(context, root.optJSONArray("scripts"));
         summary.subs = restoreAdblock(context, root.optJSONObject("adblock"));
         summary.cookies = restoreCookies(root.optJSONObject("cookies"));
+        restoreTabs(root.optJSONArray("tabs"), root.optInt("tabsCurrent", 0));
         String homepage = root.optString("homepage", "");
         if (!homepage.isEmpty()) {
             Prefs.setHomepage(homepage);
@@ -162,6 +207,110 @@ public final class BackupArchive {
         }
         Subscriptions.refresh(context);
         return summary;
+    }
+
+    /** 恢复前把当前数据写到 filesDir/backup-auto/，失败时可手工回滚。 */
+    private static void autoBackup(Context context) {
+        try {
+            java.io.File dir = new java.io.File(context.getFilesDir(), "backup-auto");
+            if (!dir.exists() && !dir.mkdirs()) {
+                return;
+            }
+            String name = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+                    .format(new java.util.Date()) + ".json";
+            java.io.File file = new java.io.File(dir, name);
+            java.io.FileOutputStream out = new java.io.FileOutputStream(file);
+            out.write(encode(context).toString().getBytes(StandardCharsets.UTF_8));
+            out.close();
+            java.io.File[] files = dir.listFiles();
+            if (files != null && files.length > 5) {
+                java.util.Arrays.sort(files, (a, b) ->
+                        Long.compare(a.lastModified(), b.lastModified()));
+                for (int i = 0; i < files.length - 5; i++) {
+                    files[i].delete();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void restoreFolders(Context context, JSONArray folders) {
+        if (folders == null) {
+            return;
+        }
+        Db db = Db.get(context);
+        for (int i = 0; i < folders.length(); i++) {
+            JSONObject object = folders.optJSONObject(i);
+            if (object == null) {
+                continue;
+            }
+            String name = object.optString("name", "").trim();
+            if (name.isEmpty()) {
+                continue;
+            }
+            long parent = Db.ROOT_FOLDER;
+            String parentName = object.optString("parent", "").trim();
+            if (!parentName.isEmpty()) {
+                parent = db.folderByName(parentName, Db.ROOT_FOLDER);
+            }
+            db.folderByName(name, parent);
+        }
+    }
+
+    private static java.util.Map<String, Long> folderIds(Context context) {
+        java.util.Map<String, Long> result = new java.util.HashMap<>();
+        for (Db.Folder folder : Db.get(context).folders()) {
+            result.put(folder.name, folder.id);
+        }
+        return result;
+    }
+
+    private static int restoreHistory(Context context, JSONArray history) {
+        if (history == null) {
+            return 0;
+        }
+        Db db = Db.get(context);
+        int count = 0;
+        for (int i = 0; i < history.length() && count < 3000; i++) {
+            JSONObject object = history.optJSONObject(i);
+            if (object == null) {
+                continue;
+            }
+            String url = object.optString("url", "");
+            if (url.isEmpty()) {
+                continue;
+            }
+            long time = object.optLong("time", System.currentTimeMillis());
+            db.addHistoryAt(object.optString("title", url), url, time);
+            count++;
+        }
+        return count;
+    }
+
+    private static void restoreTabs(JSONArray tabs, int current) throws Exception {
+        if (tabs == null || tabs.length() == 0) {
+            return;
+        }
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < tabs.length(); i++) {
+            JSONObject tab = tabs.optJSONObject(i);
+            if (tab == null || tab.optString("url", "").isEmpty()) {
+                continue;
+            }
+            JSONObject item = new JSONObject();
+            item.put("url", tab.optString("url"));
+            item.put("title", tab.optString("title"));
+            item.put("scroll", tab.optInt("scroll"));
+            item.put("needLoad", true);
+            out.put(item);
+        }
+        if (out.length() == 0) {
+            return;
+        }
+        Prefs.get().edit()
+                .putString("tabs_json", out.toString())
+                .putInt("tabs_current", Math.max(0, Math.min(current, out.length() - 1)))
+                .apply();
     }
 
     static JSONObject encodeSettings() {
@@ -439,7 +588,8 @@ public final class BackupArchive {
         return count;
     }
 
-    static int restoreBookmarks(Context context, JSONArray bookmarks) {
+    static int restoreBookmarks(Context context, JSONArray bookmarks,
+                                java.util.Map<String, Long> folders) {
         int count = 0;
         if (bookmarks == null) {
             return 0;
@@ -452,7 +602,12 @@ public final class BackupArchive {
             }
             String bookmarkUrl = object.optString("url", "");
             if (!bookmarkUrl.isEmpty()) {
-                db.addBookmark(object.optString("title", bookmarkUrl), bookmarkUrl);
+                long folder = Db.ROOT_FOLDER;
+                String folderName = object.optString("folder", "");
+                if (folders != null && folders.containsKey(folderName)) {
+                    folder = folders.get(folderName);
+                }
+                db.addBookmark(object.optString("title", bookmarkUrl), bookmarkUrl, folder);
                 count++;
             }
         }

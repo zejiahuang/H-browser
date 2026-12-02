@@ -27,6 +27,7 @@ public class SheetGesture extends FrameLayout {
     private float downY;
     private boolean horizontal;
     private boolean vertical;
+    private boolean horizontalEnabled = true;
     private Callback callback;
     private VelocityTracker tracker;
 
@@ -34,6 +35,11 @@ public class SheetGesture extends FrameLayout {
         super(context);
         slop = ViewConfiguration.get(context).getScaledTouchSlop();
         setClickable(true);
+    }
+
+    /** 关闭水平手势拦截，让内容里的可左滑行自己处理横向拖动。 */
+    public void setHorizontalEnabled(boolean enabled) {
+        horizontalEnabled = enabled;
     }
 
     public void setCallback(Callback callback) {
@@ -59,7 +65,8 @@ public class SheetGesture extends FrameLayout {
                 float dx = ev.getX() - downX;
                 float dy = ev.getY() - downY;
                 if (!horizontal && !vertical) {
-                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.2f) {
+                    if (horizontalEnabled && Math.abs(dx) > slop
+                            && Math.abs(dx) > Math.abs(dy) * 1.2f) {
                         horizontal = true;
                     } else if (dy > slop && dy > Math.abs(dx) * 1.2f) {
                         vertical = true;
@@ -91,7 +98,8 @@ public class SheetGesture extends FrameLayout {
                 float dx = ev.getX() - downX;
                 float dy = ev.getY() - downY;
                 if (!horizontal && !vertical) {
-                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.2f) {
+                    if (horizontalEnabled && Math.abs(dx) > slop
+                            && Math.abs(dx) > Math.abs(dy) * 1.2f) {
                         horizontal = true;
                     } else if (dy > slop && dy > Math.abs(dx) * 1.2f) {
                         vertical = true;

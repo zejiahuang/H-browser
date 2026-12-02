@@ -3,20 +3,27 @@ package com.h.browser.ui;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.app.WallpaperManager;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.OpenableColumns;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextWatcher;
+import android.text.style.BackgroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.webkit.CookieManager;
 import android.webkit.WebView;
 import android.widget.EditText;
@@ -45,7 +52,10 @@ import com.h.browser.data.Prefs;
 import com.h.browser.download.DownloadActivity;
 import com.h.browser.sniffer.MediaListActivity;
 import com.h.browser.sync.SyncActivity;
+import com.h.browser.theme.ThemePack;
+import com.h.browser.theme.ThemeStore;
 import com.h.browser.userscript.CustomTheme;
+import com.h.browser.userscript.UserScriptInstaller;
 import com.h.browser.userscript.UserScripts;
 import com.h.browser.vault.VaultActivity;
 import com.h.browser.widget.BaseSearchWidget;
@@ -61,6 +71,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -73,17 +84,36 @@ public class SettingsActivity extends AppCompatActivity {
     private static final int REQ_HOME_BG = 3005;
     private static final int REQ_EXPORT_ARCHIVE = 3006;
     private static final int REQ_IMPORT_ARCHIVE = 3007;
+    private static final int REQ_SCRIPT_EDIT = 3008;
+    private static final int REQ_THEME_ZIP = 3009;
+    private static final int REQ_THEME_EDIT = 3010;
 
+    /**
+     * 九类设置：同一功能只出现一次。
+     * 旧入口 personal / toolbar / custom 由 buildCategory() 做别名映射，不会失效。
+     */
     private static final String[][] CATEGORIES = {
-            {"general", "通用", "搜索引擎 主页 浏览器标识 字体 下载 嗅探 书签 历史 小组件 无痕 语言 同步 AI 屏幕方向 操作设定"},
-            {"personal", "个性化", "菜单样式 材质样式 工具栏设置 模糊 玻璃 圆角 布局 背景 外观"},
-            {"custom", "定制", "主题 模糊 玻璃 工具栏 深色 背景 Logo 搜索框 外观"},
-            {"privacy", "隐私", "无痕 密码 清除 跟踪 WebRTC 同步 WebDAV"},
-            {"advanced", "高级", "广告 拦截 订阅 AI 翻译 朗读 接口 规则 安全浏览 SSL 调试"},
-            {"scripts", "脚本", "脚本 用户脚本 导入"},
-            {"experimental", "实验", "模糊 玻璃 背景"},
-            {"about", "关于", "版本 许可 反馈 协议 隐私政策"}
+            {"general", "通用", "同步 浏览器标识 清除数据 密码 语言 屏幕方向 下载 AI 备份 退出清理 广告拦截 阅读",
+                    "同步、下载目录、语言与数据管理"},
+            {"appearance", "外观", "夜间 深色 动效 圆角 分隔线 启动画面 高对比度 工具栏 材质 模糊 菜单 莫奈",
+                    "深色模式、动效、工具栏与材质"},
+            {"home", "主页", "皮肤 网页主页 外观设计 快捷站点 最近访问 宫格 列数 Logo 联想 背景模糊",
+                    "皮肤、快捷站点与主页布局"},
+            {"search", "搜索", "搜索引擎 搜索建议 联想条数 新标签 地址栏 长按菜单",
+                    "搜索引擎、搜索建议与地址栏"},
+            {"privacy", "隐私", "无痕 密码 清除 跟踪 WebRTC 截图 代理",
+                    "跟踪保护、指纹噪声与代理"},
+            {"advanced", "高级", "翻译 嗅探 朗读 字号 边缘滑动 标签焦点 新标签位置 下拉刷新 触感",
+                    "阅读、手势与标签页"},
+            {"scripts", "脚本", "脚本 用户脚本 导入",
+                    "安装与管理用户脚本"},
+            {"experimental", "实验", "背景 调试 壁纸",
+                    "背景与调试选项"},
+            {"about", "关于", "版本 许可 反馈 协议 隐私政策",
+                    "版本、反馈与开源许可"}
     };
+
+    private static final String[][] SEARCH_ENGINES = Prefs.SEARCH_ENGINES;
 
     private interface Saver {
         void save(String value);
@@ -100,6 +130,9 @@ public class SettingsActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Ui.applyMonet(this);
+        // 设置页可能直接从外部入口打开，先让拦截规则在后台开始解析
+        AdBlock.init(this);
         cat = getIntent().getStringExtra("cat");
         root = Ui.screen(this);
         if (pref("settings_wallpaper")) {
@@ -124,14 +157,8 @@ public class SettingsActivity extends AppCompatActivity {
             add.setPadding(pad, pad, pad, pad);
             add.setOnClickListener(v -> importFromClipboard());
             add.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
-            TextView update = Ui.text(this, "更新", 15, R.color.on_surface);
-            update.setGravity(Gravity.CENTER);
-            update.setBackground(Ui.ripple(this));
-            update.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 4), 0);
-            update.setOnClickListener(v -> toast("已安装脚本均为最新解析版本"));
-            update.setLayoutParams(new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 44)));
-            top = Ui.topBar(this, labelOf(cat), add, update);
+            // 没有真正的在线更新源，去掉只会提示「已是最新」的假按钮
+            top = Ui.topBar(this, labelOf(cat), add);
         } else {
             top = Ui.topBar(this, cat == null ? "设置" : labelOf(cat));
         }
@@ -149,34 +176,14 @@ public class SettingsActivity extends AppCompatActivity {
         } else {
             buildCategory(cat);
         }
-        if ("custom".equals(cat)) {
-            tintDesignerChrome(top);
-            root.addView(buildDesignerTabs(), new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
+        if ("custom".equals(cat) || "designer".equals(cat)) {
+            LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 44));
+            tabParams.setMargins(Ui.dp(this, 14), 0, Ui.dp(this, 14), Ui.dp(this, 6));
+            root.addView(buildDesignerTabs(), tabParams);
         }
-    }
-
-    private void tintDesignerChrome(View topBar) {
-        if (!(topBar instanceof ViewGroup)) {
-            return;
-        }
-        ViewGroup outer = (ViewGroup) topBar;
-        for (int i = 0; i < outer.getChildCount(); i++) {
-            View child = outer.getChildAt(i);
-            if (child instanceof ViewGroup) {
-                ViewGroup bar = (ViewGroup) child;
-                for (int j = 0; j < bar.getChildCount(); j++) {
-                    View item = bar.getChildAt(j);
-                    if (item instanceof TextView) {
-                        ((TextView) item).setTextColor(0xFFFFFFFF);
-                    } else if (item instanceof android.widget.ImageButton) {
-                        ((android.widget.ImageButton) item).setColorFilter(0xFFFFFFFF);
-                    }
-                }
-            } else if (child.getBackground() != null) {
-                child.setBackgroundColor(0xFF3A3A3A);
-            }
-        }
+        Ui.enterTransition(this);
+        com.h.browser.i18n.L.localize(root);
     }
 
     @Override
@@ -187,8 +194,12 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private static String labelOf(String key) {
-        if ("toolbar".equals(key)) {
-            return "工具栏设置";
+        // 旧入口别名：personal / toolbar 归入外观，custom 即「外观设计」
+        if ("toolbar".equals(key) || "personal".equals(key)) {
+            return "外观";
+        }
+        if ("custom".equals(key) || "designer".equals(key)) {
+            return "外观设计";
         }
         for (String[] item : CATEGORIES) {
             if (item[0].equals(key)) {
@@ -198,11 +209,45 @@ public class SettingsActivity extends AppCompatActivity {
         return "设置";
     }
 
+    /** 分类说明文案：只认 9 个正式分类，旧别名不额外显示。 */
+    private String categoryDesc(String key) {
+        for (String[] item : CATEGORIES) {
+            if (item[0].equals(key)) {
+                return item[3];
+            }
+        }
+        return null;
+    }
+
+    /** 设置首页每个分类的入口图标。 */
+    private int catIcon(String key) {
+        switch (key) {
+            case "general":
+                return R.drawable.ic_settings;
+            case "appearance":
+                return R.drawable.ic_moon;
+            case "home":
+                return R.drawable.ic_home;
+            case "search":
+                return R.drawable.ic_search;
+            case "privacy":
+                return R.drawable.ic_shield_check;
+            case "advanced":
+                return R.drawable.ic_toolbox;
+            case "scripts":
+                return R.drawable.ic_scripts;
+            case "experimental":
+                return R.drawable.ic_experimental;
+            default:
+                return R.drawable.ic_info;
+        }
+    }
+
     private void buildMain() {
         content.removeAllViews();
 
         EditText search = new EditText(this);
-        search.setHint("搜索");
+        search.setHint("搜索设置");
         search.setTextSize(14);
         search.setSingleLine(true);
         search.setTextColor(Ui.color(this, R.color.on_surface));
@@ -215,23 +260,53 @@ public class SettingsActivity extends AppCompatActivity {
         searchParams.setMargins(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
         content.addView(search, searchParams);
 
+        // 分类入口与搜索结果分开放，搜索时只切换可见性
+        final LinearLayout cats = Ui.column(this);
+        content.addView(cats, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final LinearLayout results = Ui.column(this);
+        results.setVisibility(View.GONE);
+        content.addView(results, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         final List<View> rows = new ArrayList<>();
         for (String[] item : CATEGORIES) {
             final String key = item[0];
             LinearLayout row = Ui.row(this);
             row.setBackground(Ui.ripple(this));
-            row.setMinimumHeight(Ui.dp(this, 61));
-            row.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
-            TextView label = Ui.text(this, item[1], 14, R.color.on_surface_variant);
-            row.addView(label, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            row.setMinimumHeight(Ui.dp(this, 68));
+            row.setPadding(Ui.dp(this, 18), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(catIcon(key));
+            icon.setColorFilter(Ui.color(this, R.color.on_surface_variant));
+            row.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22)));
+
+            LinearLayout texts = Ui.column(this);
+            texts.addView(Ui.text(this, item[1], 15, R.color.on_surface));
+            TextView summary = Ui.text(this, item[3], Ui.ROW_SUB, R.color.on_surface_variant);
+            summary.setSingleLine(true);
+            summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            texts.addView(summary);
+            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            textParams.setMarginStart(Ui.dp(this, 14));
+            row.addView(texts, textParams);
+
+            ImageView chevron = new ImageView(this);
+            chevron.setImageResource(R.drawable.ic_chevron);
+            chevron.setColorFilter(Ui.color(this, R.color.on_surface_variant));
+            row.addView(chevron, new LinearLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18)));
+
             row.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)
                     .putExtra("cat", key)));
-            content.addView(row, new LinearLayout.LayoutParams(
+            cats.addView(row, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             rows.add(row);
         }
 
+        final List<SettingEntry> entries = new ArrayList<>();
+        final boolean[] indexed = {false};
         search.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
@@ -243,16 +318,156 @@ public class SettingsActivity extends AppCompatActivity {
 
             @Override
             public void afterTextChanged(Editable s) {
-                String query = s.toString().trim().toLowerCase();
+                String query = s.toString().trim().toLowerCase(Locale.ROOT);
+                boolean empty = query.isEmpty();
+                results.setVisibility(empty ? View.GONE : View.VISIBLE);
+                results.removeAllViews();
+                int catHits = 0;
                 for (int i = 0; i < rows.size(); i++) {
                     String[] item = CATEGORIES[i];
-                    boolean match = query.isEmpty()
-                            || item[1].toLowerCase().contains(query)
-                            || item[2].toLowerCase().contains(query);
+                    boolean match = empty
+                            || item[1].toLowerCase(Locale.ROOT).contains(query)
+                            || item[2].toLowerCase(Locale.ROOT).contains(query)
+                            || item[3].toLowerCase(Locale.ROOT).contains(query);
                     rows.get(i).setVisibility(match ? View.VISIBLE : View.GONE);
+                    if (match && !empty) {
+                        catHits++;
+                    }
+                }
+                if (empty) {
+                    return;
+                }
+                if (!indexed[0]) {
+                    indexed[0] = true;
+                    indexSettingEntries(entries);
+                }
+                if (catHits > 0) {
+                    TextView head = Ui.text(SettingsActivity.this, "分类", Ui.SECTION, R.color.primary);
+                    head.setPadding(Ui.dp(SettingsActivity.this, 26), Ui.dp(SettingsActivity.this, 14),
+                            Ui.dp(SettingsActivity.this, 26), Ui.dp(SettingsActivity.this, 4));
+                    results.addView(head);
+                }
+                int hits = 0;
+                for (SettingEntry entry : entries) {
+                    boolean match = entry.titleText.toLowerCase(Locale.ROOT).contains(query)
+                            || entry.summaryText.toLowerCase(Locale.ROOT).contains(query);
+                    if (!match) {
+                        continue;
+                    }
+                    hits++;
+                    detach(entry.row);
+                    highlight(entry, query);
+                    results.addView(entry.row, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT));
+                    if (Prefs.listDivider()) {
+                        View line = Ui.divider(SettingsActivity.this);
+                        int inset = Ui.dp(SettingsActivity.this, Ui.ROW_PAD_H);
+                        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(SettingsActivity.this, 1) / 2));
+                        params.setMargins(inset, 0, inset, 0);
+                        results.addView(line, params);
+                    }
+                }
+                if (hits == 0 && catHits == 0) {
+                    TextView none = Ui.text(SettingsActivity.this, "没有匹配的设置项",
+                            Ui.ROW_SUB, R.color.on_surface_variant);
+                    none.setPadding(Ui.dp(SettingsActivity.this, 26), Ui.dp(SettingsActivity.this, 24),
+                            Ui.dp(SettingsActivity.this, 26), Ui.dp(SettingsActivity.this, 8));
+                    results.addView(none);
                 }
             }
         });
+    }
+
+    /** 设置项索引：把九类页面离线构建一次，收集每一行的标题/说明，供搜索过滤与高亮。 */
+    private void indexSettingEntries(List<SettingEntry> out) {
+        LinearLayout scratch = Ui.column(this);
+        LinearLayout backup = content;
+        content = scratch;
+        try {
+            buildGeneral();
+            buildAppearance();
+            buildHomeSettings();
+            buildSearchSettings();
+            buildPrivacy();
+            buildAdvanced();
+            buildScripts();
+            buildExperimental();
+            buildAbout();
+        } finally {
+            content = backup;
+        }
+        for (int i = 0; i < scratch.getChildCount(); i++) {
+            View child = scratch.getChildAt(i);
+            if (!(child instanceof LinearLayout) || child instanceof TextView) {
+                continue;
+            }
+            List<TextView> texts = new ArrayList<>();
+            collectTexts(child, texts);
+            if (texts.isEmpty()) {
+                continue;
+            }
+            TextView title = texts.get(0);
+            TextView summary = texts.size() > 1 ? texts.get(1) : null;
+            String titleText = title.getText().toString().trim();
+            if (titleText.isEmpty()) {
+                continue;
+            }
+            out.add(new SettingEntry(child, title, summary, titleText,
+                    summary == null ? "" : summary.getText().toString()));
+        }
+    }
+
+    private void collectTexts(View view, List<TextView> out) {
+        if (view instanceof TextView) {
+            out.add((TextView) view);
+            return;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectTexts(group.getChildAt(i), out);
+            }
+        }
+    }
+
+    private void detach(View view) {
+        ViewParent parent = view.getParent();
+        if (parent instanceof ViewGroup) {
+            ((ViewGroup) parent).removeView(view);
+        }
+    }
+
+    /** 搜索结果行高亮命中的标题片段。 */
+    private void highlight(SettingEntry entry, String query) {
+        entry.title.setText(entry.titleText);
+        int index = entry.titleText.toLowerCase(Locale.ROOT).indexOf(query);
+        if (index < 0) {
+            return;
+        }
+        SpannableString text = new SpannableString(entry.titleText);
+        int color = (Ui.primary(this) & 0x00FFFFFF) | 0x33000000;
+        text.setSpan(new BackgroundColorSpan(color), index, index + query.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        entry.title.setText(text);
+    }
+
+    private static final class SettingEntry {
+        final View row;
+        final TextView title;
+        final TextView summary;
+        final String titleText;
+        final String summaryText;
+
+        SettingEntry(View row, TextView title, TextView summary,
+                     String titleText, String summaryText) {
+            this.row = row;
+            this.title = title;
+            this.summary = summary;
+            this.titleText = titleText;
+            this.summaryText = summaryText;
+        }
     }
 
     private GradientDrawable pill() {
@@ -264,17 +479,32 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void buildCategory(String key) {
         content.removeAllViews();
+        // 分类页顶部一行说明，说明这一类里能改什么
+        String desc = categoryDesc(key);
+        if (desc != null) {
+            TextView hint = Ui.text(this, desc, Ui.ROW_SUB, R.color.on_surface_variant);
+            hint.setLineSpacing(0f, 1.35f);
+            hint.setPadding(Ui.dp(this, 26), Ui.dp(this, 12),
+                    Ui.dp(this, 26), Ui.dp(this, 2));
+            content.addView(hint);
+        }
         switch (key) {
             case "general":
                 buildGeneral();
                 break;
+            case "appearance":
             case "personal":
-                buildPersonal();
-                break;
             case "toolbar":
-                buildToolbarSettings();
+                buildAppearance();
+                break;
+            case "home":
+                buildHomeSettings();
+                break;
+            case "search":
+                buildSearchSettings();
                 break;
             case "custom":
+            case "designer":
                 buildDesigner();
                 break;
             case "privacy":
@@ -296,53 +526,171 @@ public class SettingsActivity extends AppCompatActivity {
                 buildMain();
                 break;
         }
+        // 页面会在开关变化后反复重建，重建出来的新行也要走一遍词典
+        com.h.browser.i18n.L.localize(content);
     }
 
     private void buildGeneral() {
-        flat("同步", null, null,
-                () -> startActivity(new Intent(this, SyncActivity.class)));
+        section(getString(R.string.sec_common));
+        flat("同步", null, null, () -> Ui.start(this, new Intent(this, SyncActivity.class)));
         flat("浏览器标识", uaName(), null, this::uaDialog);
         flat("清除数据", null, null, this::clearData);
-        flat("广告拦截", null, null, this::adblockDialog);
+        // 规则在后台线程解析，先显示「正在载入规则…」，解析完再回填真实条数
+        refreshAdSummaryLater(flat("广告拦截", adSummary(), null, this::adblockDialog));
         flat("网站设定", null, null, this::siteSettingsOverview);
         flat("密码管理器", null, null,
-                () -> startActivity(new Intent(this, VaultActivity.class)));
-        flat("夜间模式", null, null, this::themeDialog);
-        flat("阅读模式", null, null,
-                () -> info("阅读模式", "在网页菜单中点「阅读模式」即可提取正文。"));
-        flat("工具栏设置", null, null, this::toolbarDialog);
-        flat("定制菜单", null, null,
-                () -> info("定制菜单", "请在浏览器菜单中点「定制菜单」勾选要显示的项目。"));
-        flat("定制长按菜单", null, null,
-                () -> info("定制长按菜单", "长按网页中的链接或图片即可打开操作菜单。"));
-        flat("语言", null, null,
-                () -> info("语言", "当前版本仅提供简体中文。"));
-        flat("搜索设置", Prefs.searchEngine(), null,
-                () -> inputDialog("搜索引擎（用 %s 代表关键词）",
-                        Prefs.searchEngine(), Prefs::setSearchEngine));
+                () -> Ui.start(this, new Intent(this, VaultActivity.class)));
+        flat("阅读模式", readerSummary(), null, this::readerDialog);
+        flat("定制菜单", null, null, () -> MenuDefs.showEditor(this, null));
+        flat("语言", languageName(), null, this::languageDialog);
         flat("AI 设置", aiSummary(), null, this::aiDialog);
         flat("屏幕方向", orientationName(), null, this::orientationDialog);
-        flat("下载目录", "/sdcard/Download", null,
-                () -> info("下载目录", "下载文件保存在系统下载目录 /sdcard/Download。"));
-        flat("下载器", "系统下载器", null,
-                () -> info("下载器", "使用系统 DownloadManager 下载，支持通知栏进度。"));
-        flat("外置视频播放器", "系统分享", null,
-                () -> info("外置视频播放器", "点击视频时使用系统分享面板选择播放器。"));
-        switchFlat("退出时清除数据", "退出浏览器时清理缓存与 Cookie",
-                pref("clear_on_exit"), value -> setPref("clear_on_exit", value));
-        flat("字体", Prefs.fontZoom() + "%", null, this::zoomDialog);
-        flat("操作设定", "手势、快捷方式", null,
-                () -> info("操作设定", "下拉刷新：" + (Prefs.pullRefresh() ? "开" : "关")
-                        + "；边缘滑动：" + (Prefs.edgeGesture() ? "开" : "关")
-                        + "。可在「定制」中调整。"));
+        flat("下载目录", downloadDir(), null,
+                () -> info("下载目录", "下载文件保存在系统下载目录：\n" + downloadDir()
+                        + "\n\n该路径由系统管理，不能在应用内修改。"));
+        switchFlat("外置视频播放器", "长按媒体链接时显示「用系统播放器打开」",
+                Prefs.externalPlayer(), Prefs::setExternalPlayer);
+        switchFlat("启动时恢复标签", "重新打开时恢复上次的标签页与滚动位置",
+                Prefs.stateRestore(), Prefs::setStateRestore);
         flat("备份与恢复", "书签/历史/设置/脚本 · 可选口令", null, this::backupDialog);
+
+        section(getString(R.string.sec_clear_exit));
+        switchFlat("清除 Cookie", "退出时清空所有站点登录状态",
+                Prefs.clearCookiesOnExit(), Prefs::setClearCookiesOnExit);
+        switchFlat("清除缓存", "退出时删除网页缓存与临时文件",
+                Prefs.clearCacheOnExit(), Prefs::setClearCacheOnExit);
+        switchFlat("清除历史", "退出时清空浏览历史记录",
+                Prefs.clearHistoryOnExit(), Prefs::setClearHistoryOnExit);
     }
 
-    private void buildPersonal() {
+    private static String downloadDir() {
+        return Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOWNLOADS).getAbsolutePath();
+    }
+
+    /** 广告拦截摘要：规则尚未解析完时不要显示「0 条规则」这种误导性文案。 */
+    private String adSummary() {
+        if (!AdBlock.isEnabled()) {
+            return "已关闭";
+        }
+        int count = AdBlock.ruleCount();
+        return count > 0 ? count + " 条规则" : "正在载入规则…";
+    }
+
+    /** 直接进入设置页时规则可能还没加载完，轮询几次后把条数回填到摘要行。 */
+    private void refreshAdSummaryLater(final LinearLayout row) {
+        if (row == null || !AdBlock.isEnabled() || AdBlock.ruleCount() > 0) {
+            return;
+        }
+        AdBlock.init(this);
+        final int[] tries = {0};
+        final Runnable[] task = new Runnable[1];
+        task[0] = () -> {
+            int count = AdBlock.ruleCount();
+            if (count > 0) {
+                ViewGroup texts = row.getChildAt(0) instanceof ViewGroup
+                        ? (ViewGroup) row.getChildAt(0) : null;
+                if (texts != null && texts.getChildCount() > 1
+                        && texts.getChildAt(1) instanceof TextView) {
+                    ((TextView) texts.getChildAt(1)).setText(count + " 条规则");
+                }
+                return;
+            }
+            if (tries[0]++ < 10) {
+                row.postDelayed(task[0], 400);
+            }
+        };
+        row.postDelayed(task[0], 400);
+    }
+
+    private String skinSummary() {
+        String name = com.h.browser.i18n.L.t(Skins.current().name);
+        if (new File(getFilesDir(), "home_bg.jpg").exists()) {
+            return name + " · " + com.h.browser.i18n.L.t("自定义图片背景");
+        }
+        return Prefs.get().getInt("home_bg", 0) != 0
+                ? name + " · " + com.h.browser.i18n.L.t("自定义背景色") : name;
+    }
+
+    private String searchSummary() {
+        String current = Prefs.searchEngine();
+        for (String[] engine : SEARCH_ENGINES) {
+            if (engine[1].equals(current)) {
+                return engine[0];
+            }
+        }
+        return com.h.browser.i18n.L.t("自定义模板");
+    }
+
+    private String readerSummary() {
+        String theme = Prefs.readerTheme();
+        String label = "auto".equals(theme) ? "跟随系统"
+                : "light".equals(theme) ? "浅色" : "dark".equals(theme) ? "深色" : "纸白";
+        return Prefs.readerFont() + "px · " + com.h.browser.i18n.L.t(label);
+    }
+
+    private void readerDialog() {
+        final int[] sizes = {16, 18, 20, 22, 24};
+        int checked = 1;
+        for (int i = 0; i < sizes.length; i++) {
+            if (sizes[i] == Prefs.readerFont()) {
+                checked = i;
+            }
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("默认字号")
+                .setSingleChoiceItems(new String[]{"16", "18", "20", "22", "24"}, checked,
+                        (dialog, which) -> {
+                            dialog.dismiss();
+                            Prefs.setReaderFont(sizes[which]);
+                            readerThemeDialog();
+                        })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void readerThemeDialog() {
+        final String[] tags = {"auto", "light", "dark", "paper"};
+        final String[] labels = {"跟随系统", "浅色", "深色", "纸白"};
+        int checked = Arrays.asList(tags).indexOf(Prefs.readerTheme());
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("阅读背景")
+                .setSingleChoiceItems(labels, Math.max(checked, 0), (dialog, which) -> {
+                    dialog.dismiss();
+                    Prefs.setReaderTheme(tags[which]);
+                    toast("阅读模式设置已更新");
+                })
+                .setPositiveButton("记住上次", (d, w) -> {
+                    Prefs.setReaderRemember(!Prefs.readerRemember());
+                    toast(Prefs.readerRemember() ? "已开启记住上次" : "已关闭记住上次");
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void section(String label) {
+        content.addView(Ui.section(this, label));
+    }
+
+    /** 重建设置页：先预涂目标底色再淡出，消除重建白闪。 */
+    private void recreateSmooth() {
+        ThemeSwap.prepare(this);
+        // 预涂底色后直接重建；decor 淡出会让重建后的窗口停留在旧帧
+        recreate();
+    }
+
+    /** 主页布局类设置变更计数，浏览器 onResume 据此重渲染网页主页。 */
+    private void bumpHomeLayout() {
+        int version = Prefs.get().getInt("home_layout_version", 0) + 1;
+        Prefs.get().edit().putInt("home_layout_version", version).apply();
+    }
+
+    /** 主页预览卡：抽象展示当前皮肤、材质与工具栏形态。 */
+    private void addHomePreview() {
         FrameLayout preview = new FrameLayout(this);
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{0xFFBFE3E3, 0xFFE6F1F0, 0xFFF5EEE5});
-        bg.setCornerRadius(Ui.dp(this, 24));
+        bg.setCornerRadius(Ui.dp(this, Ui.R_LG));
         bg.setStroke(Math.max(1, Ui.dp(this, 1)),
                 Glass.night(this) ? 0x22FFFFFF : 0x33000000);
         preview.setBackground(bg);
@@ -355,7 +703,7 @@ public class SettingsActivity extends AppCompatActivity {
                     wallpaper.setImageDrawable(wp);
                     wallpaper.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
                     wallpaper.setClipToOutline(true);
-                    G2Path.applyOutline(wallpaper, Ui.dp(this, 24), 0f);
+                    G2Path.applyOutline(wallpaper, Ui.dp(this, Ui.R_LG), 0f);
                     preview.addView(wallpaper, new FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT));
@@ -368,20 +716,20 @@ public class SettingsActivity extends AppCompatActivity {
         mini.setOrientation(LinearLayout.VERTICAL);
         mini.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
         if (Glass.enabled() && android.os.Build.VERSION.SDK_INT >= 26) {
-            GlassDrawable miniGlass = new GlassDrawable(getWindow(), true, 20, Glass.curve());
+            GlassDrawable miniGlass = new GlassDrawable(getWindow(), true, Ui.R_MD, Glass.curve());
             miniGlass.setDrawShadow(false);
             mini.setBackground(miniGlass);
         } else {
-            mini.setBackground(Glass.panel(this, 20));
+            mini.setBackground(Glass.panel(this, Ui.R_MD));
         }
         LinearLayout pill = new LinearLayout(this);
         pill.setGravity(Gravity.CENTER_VERTICAL);
         pill.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
         GradientDrawable pillBg = new GradientDrawable();
         pillBg.setColor(Glass.night(this) ? 0xCC2A3031 : 0xCCEFEFEF);
-        pillBg.setCornerRadius(Ui.dp(this, 13));
+        pillBg.setCornerRadius(Ui.dp(this, Ui.R_SM));
         pill.setBackground(pillBg);
-        pill.addView(Ui.text(this, "主页", 12, R.color.on_surface));
+        pill.addView(Ui.text(this, "主页", Ui.ROW_SUB, R.color.on_surface));
         mini.addView(pill, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 28)));
         LinearLayout nav = Ui.row(this);
@@ -415,27 +763,129 @@ public class SettingsActivity extends AppCompatActivity {
         previewParams.setMargins(Ui.dp(this, 14), Ui.dp(this, 12),
                 Ui.dp(this, 14), Ui.dp(this, 10));
         content.addView(preview, previewParams);
-
-        flat("菜单样式", Glass.menuSimple() ? "简约" : "完整", null,
-                () -> choiceDialog("菜单样式", new String[]{"完整", "简约"},
-                        new int[]{0, 1}, "menu_style", 0));
-        flat("材质样式", Glass.materialLabel(), null,
-                () -> choiceDialog("材质样式",
-                        new String[]{"柔光玻璃", "磨砂", "液态玻璃", "纯色"},
-                        new int[]{0, 1, 2, 3}, "glass_style", 0));
-        flat("工具栏设置", toolbarSummary(), null,
-                () -> startActivity(new Intent(this, SettingsActivity.class)
-                        .putExtra("cat", "toolbar")));
-        slider("外层圆角", 24, 48, Glass.outerRadius(), "dp", "glass_outer_radius");
-        slider("G2 曲线", 0, 100, Glass.curve(), "%", "glass_curve");
-        slider("地址框上方间距", 0, 20, Glass.addressGap(), "dp", "glass_gap");
     }
 
-    private void buildToolbarSettings() {
+    /** 主页：皮肤、网页主页、布局与主页级行为；「外观设计」以二级入口保留原定制页。 */
+    private void buildHomeSettings() {
+        addHomePreview();
+        section(getString(R.string.sec_home_look));
+        flat("主页皮肤", skinSummary(), null, this::skinDialog);
+        flat("外观设计", "Logo、搜索框、背景、主题包与自定义 CSS / JS", null,
+                () -> Ui.start(this, new Intent(this, SettingsActivity.class)
+                        .putExtra("cat", "designer")));
+        switchFlat("使用网页主页", "用网页渲染主页，关闭后回到原生 Logo + 胶囊",
+                Prefs.homeWebView(), value -> {
+                    Prefs.setHomeWebView(value);
+                    recreateSmooth();
+                });
+        switchFlat("首页快捷站点", "按历史生成常用站点宫格，长按宫格可编辑",
+                Prefs.homeQuick(), value -> {
+                    Prefs.setHomeQuick(value);
+                    bumpHomeLayout();
+                    buildCategory("home");
+                });
+        switchFlat("最近访问", "在宫格下方显示最近访问的站点胶囊",
+                Prefs.homeRecent(), value -> {
+                    Prefs.setHomeRecent(value);
+                    bumpHomeLayout();
+                    buildCategory("home");
+                });
+
+        section(getString(R.string.sec_layout));
+        flat("宫格列数", Prefs.homeColumns() + " 列", null,
+                () -> homeLayoutChoice("宫格列数", new String[]{"4 列", "5 列", "6 列"},
+                        new int[]{4, 5, 6}, Prefs.homeColumns(), Prefs::setHomeColumns));
+        flat("最近访问条数", Prefs.homeRecentCount() + " 个", null,
+                () -> homeLayoutChoice("最近访问条数", new String[]{"4 个", "6 个", "8 个"},
+                        new int[]{4, 6, 8}, Prefs.homeRecentCount(),
+                        Prefs::setHomeRecentCount));
+        flat("Logo 样式", logoStyleName(), null, this::logoStyleDialog);
+        slider("背景模糊", 0, 24, Prefs.homeBgBlur(), "dp", "home_bg_blur");
+
+        section(getString(R.string.sec_home_behavior));
+        switchFlat("主页搜索联想", "主页搜索框展开 Bing 联想词（与地址栏搜索建议相互独立）",
+                Prefs.homeSuggest(), value -> {
+                    Prefs.setHomeSuggest(value);
+                    bumpHomeLayout();
+                });
+        switchFlat("标签页网格", "以缩略图预览所有标签", Prefs.tabsGrid(), Prefs::setTabsGrid);
+    }
+
+    /** 外观：深色模式、动效与视觉规范、工具栏、材质。 */
+    private void buildAppearance() {
+        section(getString(R.string.sec_dark_mode));
+        flat("界面主题", themeName(), null, this::themeDialog);
+        flat("网页深色", webDarkName(), null, this::webDarkDialog);
+        final LinearLayout[] timeRows = new LinearLayout[2];
+        switchFlat("定时切换", "按起止时间自动进入深色（仅在启动时判定）",
+                Prefs.darkSchedule(), value -> {
+                    Prefs.setDarkSchedule(value);
+                    Prefs.get().edit().putInt("theme_mode", 0).apply();
+                    boolean night = Prefs.inDarkWindow();
+                    ThemeSwap.prepare(this, night);
+                    AppCompatDelegate.setDefaultNightMode(
+                            value ? (night ? AppCompatDelegate.MODE_NIGHT_YES
+                                    : AppCompatDelegate.MODE_NIGHT_NO)
+                                    : AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+                    // 定时关闭时起止时间不该还能点
+                    dimTimeRows(value, timeRows);
+                });
+        timeRows[0] = flat("深色开始", timeLabel(Prefs.darkStart()), null, () -> {
+            if (Prefs.darkSchedule()) {
+                timeDialog(true);
+            }
+        });
+        timeRows[1] = flat("深色结束", timeLabel(Prefs.darkEnd()), null, () -> {
+            if (Prefs.darkSchedule()) {
+                timeDialog(false);
+            }
+        });
+        dimTimeRows(Prefs.darkSchedule(), timeRows);
+
+        section(getString(R.string.sec_motion));
+        flat("动效强度", motionName(), null, this::motionDialog);
+        flat("界面圆角", Prefs.uiRadius() + "dp", null, this::radiusDialog);
+        flat("工具栏图标大小", Prefs.toolbarIconScale() + "%", null, this::iconScaleDialog);
+        switchFlat("列表分隔线", "设置与列表行之间显示细分隔线",
+                Prefs.listDivider(), value -> {
+                    Prefs.setListDivider(value);
+                    recreateSmooth();
+                });
+        flat("启动画面", Prefs.splashStyle() == 1 ? "纯色" : "Logo", null, this::splashDialog);
+        switchFlat("高对比度", "加深描边与次要文字，提升可读性",
+                Prefs.highContrast(), value -> {
+                    Prefs.setHighContrast(value);
+                    recreateSmooth();
+                });
+        if (Build.VERSION.SDK_INT >= 31) {
+            switchFlat("莫奈取色", "跟随系统壁纸生成强调色（Android 12+）",
+                    Prefs.monet(), value -> {
+                        Prefs.setMonet(value);
+                        recreateSmooth();
+                    });
+        } else {
+            flat("莫奈取色", "需要 Android 12 及以上", null, null);
+        }
+
+        section(getString(R.string.sec_toolbar));
+        flat("按钮顺序", "选择底部工具栏显示的按钮", null, this::toolbarDialog);
+        flat("工具栏边距", Glass.toolbarMargin() + "dp", null,
+                () -> choiceDialog("工具栏边距",
+                        new String[]{"0dp", "8dp", "12dp", "16dp", "20dp"},
+                        new int[]{0, 8, 12, 16, 20}, "toolbar_margin", 16));
+        switchFlat("底栏自动隐藏", "向下滚动页面时收起底栏",
+                Prefs.barAutoHide(), value -> setPref("bar_autohide", value));
+        switchFlat("沉浸悬浮工具栏", "底栏以玻璃面板悬浮在页面之上",
+                pref("floating_toolbar", true), value -> {
+                    setPref("floating_toolbar", value);
+                    recreateSmooth();
+                });
+
+        section(getString(R.string.sec_material));
         switchFlat("模糊效果", "为菜单、悬浮工具栏与页面顶部启用玻璃模糊",
                 Glass.enabled(), value -> {
                     setPref("glass", value);
-                    recreate();
+                    recreateSmooth();
                 });
         flat("模糊半径", Glass.radius() + "dp", null, () -> choiceDialog("模糊半径",
                 new String[]{"12dp", "18dp", "24dp", "32dp", "40dp"},
@@ -443,16 +893,202 @@ public class SettingsActivity extends AppCompatActivity {
         switchFlat("底栏模糊垫层", "底栏外溢的柔和模糊过渡",
                 pref("progressive_blur", true),
                 value -> setPref("progressive_blur", value));
-        switchFlat("沉浸悬浮工具栏", "底栏以玻璃面板悬浮在页面之上",
-                pref("floating_toolbar", true),
-                value -> {
-                    setPref("floating_toolbar", value);
-                    recreate();
+        flat("菜单样式", Glass.menuSimple() ? "简约" : "完整", null,
+                () -> choiceDialog("菜单样式", new String[]{"完整", "简约"},
+                        new int[]{0, 1}, "menu_style", 0));
+        flat("材质样式", Glass.materialLabel(), null,
+                () -> choiceDialog("材质样式",
+                        new String[]{"柔光玻璃", "磨砂", "液态玻璃", "纯色"},
+                        new int[]{0, 1, 2, 3}, "glass_style", 0));
+        slider("外层圆角", 24, 48, Glass.outerRadius(), "dp", "glass_outer_radius");
+        slider("G2 曲线", 0, 100, Glass.curve(), "%", "glass_curve");
+        slider("地址框上方间距", 0, 20, Glass.addressGap(), "dp", "glass_gap");
+    }
+
+    /** 搜索：搜索引擎、联想条数与地址栏行为。 */
+    private void buildSearchSettings() {
+        section("搜索行为");
+        flat("默认搜索引擎", searchSummary(), null, this::searchEngineDialog);
+        switchFlat("搜索建议", "输入网址或关键词时显示联想词", Prefs.searchSuggest(),
+                Prefs::setSearchSuggest);
+        flat("联想条数", Prefs.searchSuggestCount() + " 条", null,
+                () -> choiceDialog("联想条数", new String[]{"4 条", "6 条", "8 条"},
+                        new int[]{4, 6, 8}, "search_suggest_count", 8));
+        switchFlat("新标签打开搜索结果", "提交搜索时在新标签打开结果页",
+                Prefs.searchNewTab(), Prefs::setSearchNewTab);
+
+        section(getString(R.string.sec_address_bar));
+        switchFlat("地址栏置顶", "地址栏显示在页面顶部，工具栏仍在底部",
+                Prefs.addressTop(), value -> {
+                    Prefs.setAddressTop(value);
+                    recreateSmooth();
                 });
-        flat("工具栏边距", Glass.toolbarMargin() + "dp", null,
-                () -> choiceDialog("工具栏边距",
-                        new String[]{"0dp", "8dp", "12dp", "16dp", "20dp"},
-                        new int[]{0, 8, 12, 16, 20}, "toolbar_margin", 16));
+        flat("长按菜单项", addressMenuSummary(), null, this::addressMenuDialog);
+    }
+
+    private String logoStyleName() {
+        return Prefs.homeLogoStyle() == 1 ? "纯色" : Prefs.homeLogoStyle() == 2
+                ? "文字（" + Prefs.homeLogoText() + "）" : "渐变";
+    }
+
+    /** 主页布局类单选：选中后递增布局版本，浏览器回到前台即重载主页。 */
+    private void homeLayoutChoice(String title, String[] labels, int[] values, int current,
+            final IntSaver saver) {
+        int checked = 0;
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == current) {
+                checked = i;
+            }
+        }
+        sheetChoice(title, labels, checked, which -> {
+            saver.save(values[which]);
+            bumpHomeLayout();
+            buildCategory("home");
+        });
+    }
+
+    /** 整数设置写入器。 */
+    private interface IntSaver {
+        void save(int value);
+    }
+
+    private void logoStyleDialog() {
+        sheetChoice("Logo 样式", new String[]{"渐变", "纯色", "文字"},
+                Prefs.homeLogoStyle(), which -> {
+                    Prefs.setHomeLogoStyle(which);
+                    bumpHomeLayout();
+                    if (which == 2) {
+                        inputDialog("Logo 文字", Prefs.homeLogoText(), value -> {
+                            Prefs.setHomeLogoText(value);
+                            bumpHomeLayout();
+                            buildCategory("home");
+                        });
+                    } else {
+                        buildCategory("home");
+                    }
+                });
+    }
+
+    private String webDarkName() {
+        int mode = Prefs.webDarkMode();
+        return mode == 2 ? "强制开启" : mode == 1 ? "跟随界面" : "关闭";
+    }
+
+    private void webDarkDialog() {
+        sheetChoice("网页深色", new String[]{"关闭", "跟随界面", "强制开启"},
+                Prefs.webDarkMode(), which -> {
+                    Prefs.setWebDarkMode(which);
+                    buildCategory("appearance");
+                });
+    }
+
+    private String motionName() {
+        int scale = Prefs.motionScale();
+        return scale <= 0 ? "关闭" : scale < 90 ? "精简" : scale > 110 ? "舒缓" : "标准";
+    }
+
+    private void motionDialog() {
+        final int[] values = {0, 70, 100, 130};
+        final String[] labels = {"关闭", "精简 0.7×", "标准 1.0×", "舒缓 1.3×"};
+        int checked = 2;
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == Prefs.motionScale()) {
+                checked = i;
+            }
+        }
+        sheetChoice("动效强度", labels, checked, which -> {
+            Prefs.setMotionScale(values[which]);
+            buildCategory("appearance");
+        });
+    }
+
+    private void radiusDialog() {
+        final int[] values = {16, 24, 32};
+        int checked = Prefs.uiRadius() == 16 ? 0 : Prefs.uiRadius() == 32 ? 2 : 1;
+        sheetChoice("界面圆角", new String[]{"小 16dp", "中 24dp", "大 32dp"}, checked, which -> {
+            Prefs.setUiRadius(values[which]);
+            recreateSmooth();
+        });
+    }
+
+    private void iconScaleDialog() {
+        final int[] values = {90, 100, 110};
+        int checked = Prefs.toolbarIconScale() == 90 ? 0
+                : Prefs.toolbarIconScale() == 110 ? 2 : 1;
+        sheetChoice("工具栏图标大小", new String[]{"小 90%", "标准 100%", "大 110%"},
+                checked, which -> {
+                    Prefs.setToolbarIconScale(values[which]);
+                    recreateSmooth();
+                });
+    }
+
+    private void splashDialog() {
+        sheetChoice("启动画面", new String[]{"Logo", "纯色"}, Prefs.splashStyle(), which -> {
+            Prefs.setSplashStyle(which);
+            buildCategory("appearance");
+            toast("下次启动生效");
+        });
+    }
+
+    private static String timeLabel(int minutes) {
+        return String.format(Locale.US, "%02d:%02d", minutes / 60, minutes % 60);
+    }
+
+    private void timeDialog(final boolean start) {
+        int minutes = start ? Prefs.darkStart() : Prefs.darkEnd();
+        new android.app.TimePickerDialog(this, (view, hour, minute) -> {
+            if (start) {
+                Prefs.setDarkStart(hour * 60 + minute);
+            } else {
+                Prefs.setDarkEnd(hour * 60 + minute);
+            }
+            buildCategory("appearance");
+        }, minutes / 60, minutes % 60, true).show();
+    }
+
+    private String addressMenuSummary() {
+        Set<String> ids = new HashSet<>(Arrays.asList(Prefs.addressMenuItems().split(",")));
+        String[] names = {"粘贴并前往", "复制网址", "扫二维码", "刷新页面", "切换搜索引擎"};
+        String[] keys = {"paste", "copy", "qr", "refresh", "engine"};
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < keys.length; i++) {
+            if (ids.contains(keys[i])) {
+                if (sb.length() > 0) {
+                    sb.append("、");
+                }
+                sb.append(names[i]);
+            }
+        }
+        return sb.length() == 0 ? "未选择任何项" : sb.toString();
+    }
+
+    private void addressMenuDialog() {
+        final String[] keys = {"paste", "copy", "qr", "refresh", "engine"};
+        final String[] names = {"粘贴并前往", "复制网址", "扫二维码", "刷新页面", "切换搜索引擎"};
+        Set<String> saved = new HashSet<>(Arrays.asList(Prefs.addressMenuItems().split(",")));
+        final boolean[] checked = new boolean[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            checked[i] = saved.contains(keys[i]);
+        }
+        new MaterialAlertDialogBuilder(this).setTitle("地址栏长按菜单项")
+                .setMultiChoiceItems(names, checked, (dialog, which, isChecked) ->
+                        checked[which] = isChecked)
+                .setPositiveButton("保存", (dialog, which) -> {
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i < keys.length; i++) {
+                        if (!checked[i]) {
+                            continue;
+                        }
+                        if (sb.length() > 0) {
+                            sb.append(',');
+                        }
+                        sb.append(keys[i]);
+                    }
+                    Prefs.setAddressMenuItems(sb.toString());
+                    buildCategory("search");
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void slider(String title, final int min, final int max, int value,
@@ -547,23 +1183,80 @@ public class SettingsActivity extends AppCompatActivity {
         switchFlat("阻止第三方 Cookie", "可能影响部分站点的登录与嵌入内容",
                 com.h.browser.privacy.PrivacyPrefs.blockThirdPartyCookies(),
                 value -> com.h.browser.privacy.PrivacyPrefs.setBlockThirdPartyCookies(value));
-        switchFlat("指纹保护", "Canvas/WebGL/Audio/字体加入噪声（实验）",
-                com.h.browser.privacy.PrivacyPrefs.fingerprintMaster(),
-                value -> setPref("privacy_fp", value));
-        switchFlat("Canvas 指纹噪声", "对绘图读取加入每站点微噪声",
+        final boolean fp = com.h.browser.privacy.PrivacyPrefs.fingerprintMaster();
+        switchFlat("指纹保护",
+                fp ? "Canvas/WebGL/Audio/字体加入噪声（实验）"
+                        : "总开关已关闭，下列细分项暂不生效",
+                fp, value -> {
+                    setPref("privacy_fp", value);
+                    buildCategory("privacy");
+                });
+        LinearLayout fpCanvas = switchFlat("Canvas 指纹噪声", "对绘图读取加入每站点微噪声",
                 pref("privacy_fp_canvas", true),
                 value -> setPref("privacy_fp_canvas", value));
-        switchFlat("WebGL 指纹噪声", "泛化显卡厂商与渲染器信息",
+        LinearLayout fpWebgl = switchFlat("WebGL 指纹噪声", "泛化显卡厂商与渲染器信息",
                 pref("privacy_fp_webgl", true),
                 value -> setPref("privacy_fp_webgl", value));
-        switchFlat("Audio 指纹噪声", "对音频处理输出加入听不见的噪声",
+        LinearLayout fpAudio = switchFlat("Audio 指纹噪声", "对音频处理输出加入听不见的噪声",
                 pref("privacy_fp_audio", true),
                 value -> setPref("privacy_fp_audio", value));
-        switchFlat("字体指纹干扰", "降低通过文字测量枚举本机字体的准确性",
+        LinearLayout fpFonts = switchFlat("字体指纹干扰", "降低通过文字测量枚举本机字体的准确性",
                 pref("privacy_fp_fonts", true),
                 value -> setPref("privacy_fp_fonts", value));
+        if (!fp) {
+            for (LinearLayout row : new LinearLayout[]{fpCanvas, fpWebgl, fpAudio, fpFonts}) {
+                row.setAlpha(0.45f);
+                row.setOnClickListener(null);
+                row.setClickable(false);
+            }
+        }
         flat("指纹豁免站点", fingerprintExemptSummary(), null, this::fingerprintExemptionsDialog);
+        flat("证书例外", sslSummary(), null, this::sslExceptionsDialog);
+        flat("无痕独立存储", BrowserActivity.incognitoProfileSupported()
+                        ? "系统 WebView 支持独立 Cookie 与存储" : "当前系统 WebView 不支持独立存储",
+                null, () -> info("无痕独立存储", BrowserActivity.incognitoProfileSupported()
+                        ? "无痕标签使用独立 Profile，与普通标签的 Cookie、缓存完全隔离；"
+                        + "关闭最后一个无痕标签后会清空这些数据。"
+                        : "当前系统 WebView 不支持多 Profile，无痕标签与普通标签共享 Cookie。"
+                        + "升级系统 WebView 后可获得独立存储。"));
         flat("代理服务器", proxySummary(), null, this::proxyDialog);
+        switchFlat("禁止无痕截图", "无痕模式激活时阻止截屏与最近任务预览",
+                Prefs.incognitoSecure(), Prefs::setIncognitoSecure);
+    }
+
+    private String sslSummary() {
+        int count = com.h.browser.privacy.SslExceptionStore.hosts().size();
+        return count == 0 ? "没有已接受的证书例外" : count + " 个站点";
+    }
+
+    private void sslExceptionsDialog() {
+        final java.util.List<String> hosts = com.h.browser.privacy.SslExceptionStore.hosts();
+        if (hosts.isEmpty()) {
+            toast("没有已接受的证书例外");
+            return;
+        }
+        final String[] items = hosts.toArray(new String[0]);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("证书例外")
+                .setItems(items, (dialog, which) -> {
+                    final String host = items[which];
+                    new MaterialAlertDialogBuilder(this)
+                            .setTitle(host)
+                            .setMessage("移除后再次访问会重新询问证书。")
+                            .setPositiveButton("移除", (d, w) -> {
+                                com.h.browser.privacy.SslExceptionStore.remove(host);
+                                buildCategory("privacy");
+                            })
+                            .setNegativeButton("取消", null)
+                            .show();
+                })
+                .setPositiveButton("全部清除", (d, w) -> {
+                    com.h.browser.privacy.SslExceptionStore.clearAll();
+                    buildCategory("privacy");
+                    toast("已清除证书例外");
+                })
+                .setNegativeButton("关闭", null)
+                .show();
     }
 
     private String fingerprintExemptSummary() {
@@ -683,9 +1376,11 @@ public class SettingsActivity extends AppCompatActivity {
         pass.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         pass.setText(com.h.browser.privacy.PrivacyPrefs.proxyPass());
-        SwitchCompat socks5 = new SwitchCompat(this);
+        SwitchCompat socks5 = Ui.toggle(this,
+                "socks5".equals(com.h.browser.privacy.PrivacyPrefs.proxyType()));
         socks5.setText("类型：SOCKS5（关闭则为 HTTP 代理）");
-        socks5.setChecked("socks5".equals(com.h.browser.privacy.PrivacyPrefs.proxyType()));
+        socks5.setTextSize(15);
+        socks5.setTextColor(Ui.color(this, R.color.on_surface));
         form.addView(host);
         form.addView(port);
         form.addView(socks5);
@@ -693,9 +1388,25 @@ public class SettingsActivity extends AppCompatActivity {
         form.addView(pass);
         int relayPort = com.h.browser.net.Socks5Relay.port();
         String status = relayPort > 0 ? "中转运行中 · 127.0.0.1:" + relayPort : "中转未运行";
-        form.addView(Ui.text(this, "HTTP 代理：认证只在挑战主机等于代理主机时提交。"
+        final TextView testRow = Ui.text(this, "HTTP 代理：认证只在挑战主机等于代理主机时提交。"
                 + "SOCKS5：经本地 127.0.0.1 中转转发到上游，认证由中转完成。"
-                + "\n" + status, 12, R.color.on_surface_variant));
+                + "\n" + status + "\n点此测试代理端口连通性", 12, R.color.primary);
+        testRow.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
+        testRow.setOnClickListener(v -> {
+            String h = host.getText().toString().trim();
+            int portValue = 0;
+            try {
+                portValue = Integer.parseInt(port.getText().toString().trim());
+            } catch (Throwable ignored) {
+            }
+            if (h.isEmpty() || portValue <= 0 || portValue > 65535) {
+                toast("请先填写有效的主机与端口");
+                return;
+            }
+            testRow.setText("正在连接 " + h + ":" + portValue + " …");
+            testProxy(h, portValue, testRow);
+        });
+        form.addView(testRow);
         new MaterialAlertDialogBuilder(this).setTitle("代理服务器")
                 .setView(form)
                 .setPositiveButton("保存并应用", (d, w) -> {
@@ -728,12 +1439,33 @@ public class SettingsActivity extends AppCompatActivity {
                 .show();
     }
 
+    private void testProxy(final String host, final int port, final TextView output) {
+        new Thread(() -> {
+            String result;
+            long start = System.currentTimeMillis();
+            try (java.net.Socket socket = new java.net.Socket()) {
+                socket.connect(new java.net.InetSocketAddress(host, port), 5000);
+                result = "连接成功 · " + (System.currentTimeMillis() - start) + "ms";
+            } catch (Throwable t) {
+                String message = t.getMessage();
+                result = "连接失败：" + (message == null || message.isEmpty() ? t.toString() : message);
+            }
+            final String text = result;
+            runOnUiThread(() -> {
+                output.setText(text);
+                toast(text);
+            });
+        }, "proxy-test").start();
+    }
+
     private void buildAdvanced() {
+        section(getString(R.string.sec_reading_media));
         String trans = Prefs.transUrl().isEmpty()
                 ? "未设置（LibreTranslate / OpenAI 兼容）" : Prefs.transUrl();
         flat("翻译接口", trans, null, this::transDialog);
         switchFlat("自动展示嗅探按钮", "页面出现可播放媒体时提示",
                 pref("auto_sniff", true), value -> setPref("auto_sniff", value));
+        flat("字号", Prefs.fontZoom() + "%", null, this::zoomDialog);
         flat("朗读语速", Prefs.ttsSpeed() + "×", null, () -> {
             final String[] labels = {"0.75×", "1×", "1.25×", "1.5×", "2×"};
             final float[] values = {0.75f, 1f, 1.25f, 1.5f, 2f};
@@ -752,42 +1484,191 @@ public class SettingsActivity extends AppCompatActivity {
                     })
                     .show();
         });
-        if (com.h.browser.BuildConfig.DEBUG) {
-            switchFlat("允许调试网页", null,
-                    pref("debug_web"), value -> {
-                        setPref("debug_web", value);
-                        WebView.setWebContentsDebuggingEnabled(value);
-                    });
-        }
+
+        section(getString(R.string.sec_gesture));
+        switchFlat("下拉刷新", "在页面顶部下拉时刷新网页",
+                Prefs.pullRefresh(), Prefs::setPullRefresh);
+        flat("边缘滑动", edgeModeName(), null, this::edgeModeDialog);
+        switchFlat("触感反馈", "菜单、标签切换与长按操作时轻微振动",
+                Prefs.haptics(), Prefs::setHaptics);
+        switchFlat("双击返回退出", "没有可返回页面时，连按两次返回才退出",
+                Prefs.backTwiceExit(), Prefs::setBackTwiceExit);
+
+        section(getString(R.string.sec_tabs));
+        flat("关闭标签后聚焦", closeFocusName(), null, () -> choiceDialog("关闭标签后聚焦",
+                new String[]{"上一个标签", "右侧标签", "左侧标签"},
+                new int[]{0, 1, 2}, "close_tab_focus", 0));
+        flat("新标签位置", Prefs.newTabPosition() == 1 ? "当前右侧" : "列表末尾", null,
+                () -> choiceDialog("新标签位置", new String[]{"列表末尾", "当前右侧"},
+                        new int[]{0, 1}, "new_tab_position", 0));
+    }
+
+    private String closeFocusName() {
+        int value = Prefs.closeTabFocus();
+        return value == 1 ? "右侧标签" : value == 2 ? "左侧标签" : "上一个标签";
     }
 
     private void buildScripts() {
+        switchFlat("安装前询问", "打开 .user.js 链接时先确认再安装",
+                Prefs.userscriptPrompt(), value -> Prefs.setUserscriptPrompt(value));
+        flat("从链接安装脚本", "输入 .user.js 地址，安装后自动尝试更新", null,
+                this::installFromUrl);
+        flat("从剪贴板导入脚本", "读取剪贴板中的完整脚本源码", null,
+                this::importFromClipboard);
         List<UserScripts.Script> scripts = UserScripts.list();
         if (scripts.isEmpty()) {
-            TextView empty = Ui.text(this, "\\_(ツ)_/¯", 24, R.color.on_surface_variant);
+            TextView empty = Ui.text(this, "还没有用户脚本，点上方从链接安装或从剪贴板导入",
+                    14, R.color.on_surface_variant);
             empty.setGravity(Gravity.CENTER);
-            empty.setPadding(0, Ui.dp(this, 340), 0, 0);
+            empty.setPadding(Ui.dp(this, 20), Ui.dp(this, 36), Ui.dp(this, 20), 0);
             content.addView(empty, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             return;
         }
+        TextView hint = Ui.text(this, "点按开关启用，长按脚本可编辑源码或删除",
+                12, R.color.on_surface_variant);
+        hint.setPadding(Ui.dp(this, 20), Ui.dp(this, 12), Ui.dp(this, 20), Ui.dp(this, 4));
+        content.addView(hint, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         for (UserScripts.Script script : scripts) {
-            switchFlat(script.name, "用户脚本 · " + (UserScripts.isEnabled(script.id) ? "已启用" : "已停用"),
+            String summary = "v" + (script.version.isEmpty() ? "?" : script.version)
+                    + " · " + ("document-start".equals(script.runAt) ? "页面加载前" : "页面加载后")
+                    + " · " + (UserScripts.isEnabled(script.id) ? "已启用" : "已停用");
+            LinearLayout row = switchFlat(script.name, summary,
                     UserScripts.isEnabled(script.id), value -> {
                         UserScripts.setEnabled(script.id, value);
                         buildCategory("scripts");
                     });
-            flat("删除「" + script.name + "」", null, null, () ->
-                    new MaterialAlertDialogBuilder(this)
-                            .setTitle(script.name)
-                            .setMessage("要删除这个脚本吗？")
-                            .setPositiveButton("删除", (d, w) -> {
-                                UserScripts.delete(script.id);
-                                buildCategory("scripts");
-                            })
-                            .setNegativeButton("取消", null)
-                            .show());
+            row.setOnLongClickListener(v -> {
+                scriptMenu(script);
+                return true;
+            });
         }
+    }
+
+    private void scriptMenu(final UserScripts.Script script) {
+        String[] items = {"编辑源码", "查看详情", "复制源码", "复制安装地址", "删除"};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(script.name)
+                .setItems(items, (d, which) -> {
+                    switch (which) {
+                        case 0:
+                            openScriptEditor(script);
+                            break;
+                        case 1:
+                            scriptDetail(script);
+                            break;
+                        case 2:
+                            copyText(UserScripts.readSource(script.id));
+                            toast("已复制源码");
+                            break;
+                        case 3:
+                            if (script.installUrl.isEmpty()) {
+                                toast("这个脚本没有记录安装地址");
+                            } else {
+                                copyText(script.installUrl);
+                                toast("已复制安装地址");
+                            }
+                            break;
+                        default:
+                            deleteScript(script);
+                            break;
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void scriptDetail(UserScripts.Script script) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("版本：").append(script.version.isEmpty() ? "未知" : script.version).append('\n');
+        if (!script.description.isEmpty()) {
+            sb.append("说明：").append(script.description).append('\n');
+        }
+        if (!script.namespace.isEmpty()) {
+            sb.append("命名空间：").append(script.namespace).append('\n');
+        }
+        if (!script.matches.isEmpty()) {
+            sb.append("匹配：").append(android.text.TextUtils.join("、", script.matches)).append('\n');
+        }
+        if (!script.requires.isEmpty()) {
+            sb.append("依赖：").append(android.text.TextUtils.join("、", script.requires)).append('\n');
+        }
+        if (!script.installUrl.isEmpty()) {
+            sb.append("来源：").append(script.installUrl);
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(script.name)
+                .setMessage(sb.toString().trim())
+                .setPositiveButton("好", null)
+                .show();
+    }
+
+    private void deleteScript(final UserScripts.Script script) {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(script.name)
+                .setMessage("要删除这个脚本吗？删除后无法恢复。")
+                .setPositiveButton("删除", (d, w) -> {
+                    UserScripts.delete(script.id);
+                    toast("已删除");
+                    buildCategory("scripts");
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void openScriptEditor(UserScripts.Script script) {
+        Intent intent = new Intent(this, ScriptEditorActivity.class);
+        intent.putExtra("id", script.id);
+        startActivityForResult(intent, REQ_SCRIPT_EDIT);
+    }
+
+    private void copyText(String text) {
+        ClipboardManager manager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (manager == null) {
+            return;
+        }
+        manager.setPrimaryClip(android.content.ClipData.newPlainText("text", text));
+    }
+
+    private void installFromUrl() {
+        final EditText input = Ui.input(this, "https://example.com/script.user.js");
+        LinearLayout wrapper = Ui.column(this);
+        int pad = Ui.dp(this, 20);
+        wrapper.setPadding(pad, Ui.dp(this, 8), pad, 0);
+        wrapper.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("从链接安装")
+                .setView(wrapper)
+                .setPositiveButton("安装", (d, w) -> {
+                    String url = input.getText().toString().trim();
+                    if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                        toast("请输入完整 http(s) 地址");
+                        return;
+                    }
+                    toast("正在下载脚本…");
+                    new Thread(() -> {
+                        UserScriptInstaller.Fetched fetched = UserScriptInstaller.fetch(url);
+                        runOnUiThread(() -> {
+                            if (fetched.error != UserScriptInstaller.ERROR_NONE
+                                    || !UserScriptInstaller.looksLikeUserScript(fetched.source)) {
+                                toast("下载失败或不是用户脚本");
+                                return;
+                            }
+                            try {
+                                UserScripts.Script script = UserScriptInstaller.install(
+                                        SettingsActivity.this, url, fetched.source);
+                                toast("已安装：" + script.name);
+                                buildCategory("scripts");
+                            } catch (Throwable t) {
+                                toast("安装失败");
+                            }
+                        });
+                    }, "us-install").start();
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void buildAbout() {
@@ -809,16 +1690,9 @@ public class SettingsActivity extends AppCompatActivity {
         content.addView(head, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        flat("检查更新", null, null,
-                () -> toast("已是最新版本"));
-        flat("意见反馈", null, null, this::feedback);
-        flat("通过邮件联系我", null, null, () -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")));
-            } catch (Throwable t) {
-                toast("没有可用的邮件应用");
-            }
-        });
+        flat("意见反馈", "GitHub Issue 或邮件", null, this::feedback);
+        flat("重新查看新手引导", "默认浏览器、搜索引擎与外观", null,
+                () -> startActivity(new Intent(this, WelcomeActivity.class)));
         flat("协助翻译", null, null, () ->
                 info("协助翻译", "欢迎通过 GitHub 提交界面与文档翻译。"));
         flat("使用协议", null, null, () ->
@@ -836,13 +1710,11 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     /** 定制页预览画布：模拟主页的三处固定色，与设计稿保持一致。 */
-    private static final int DESIGNER_CHROME_BG = 0xFF222222;
     private static final int DESIGNER_SEARCH_STROKE = 0xFF343434;
     private static final int DESIGNER_SEARCH_HINT = 0xFFDDDDDD;
 
     private void buildDesigner() {
-        root.setBackgroundColor(DESIGNER_CHROME_BG);
-        content.setPadding(0, 0, 0, 0);
+        content.setPadding(0, 0, 0, Ui.dp(this, 24));
         FrameLayout preview = new FrameLayout(this);
         int homeBg = Prefs.get().getInt("home_bg", 0);
         GradientDrawable bg = new GradientDrawable();
@@ -924,9 +1796,8 @@ public class SettingsActivity extends AppCompatActivity {
     private LinearLayout buildDesignerTabs() {
         LinearLayout tabs = Ui.row(this);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF070707);
-        bg.setCornerRadii(new float[]{Ui.dp(this, 14), Ui.dp(this, 14),
-                Ui.dp(this, 14), Ui.dp(this, 14), 0, 0, 0, 0});
+        bg.setColor(Ui.color(this, R.color.surface_container));
+        bg.setCornerRadius(Ui.dp(this, Ui.R_SM));
         tabs.setBackground(bg);
         String[] labels = {"Logo", "搜索", "背景", "更多"};
         Runnable[] actions = {
@@ -937,8 +1808,7 @@ public class SettingsActivity extends AppCompatActivity {
         };
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
-            TextView tab = Ui.text(this, labels[i], 14, R.color.on_surface_variant);
-            tab.setTextColor(0xFFDDDDDD);
+            TextView tab = Ui.text(this, labels[i], 14, R.color.on_surface);
             tab.setGravity(Gravity.CENTER);
             tab.setBackground(Ui.ripple(this));
             tab.setOnClickListener(v -> actions[index].run());
@@ -955,8 +1825,7 @@ public class SettingsActivity extends AppCompatActivity {
         LinearLayout switchRow = Ui.row(this);
         switchRow.addView(Ui.text(this, "显示 H 标识", 16, R.color.on_surface),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final SwitchCompat show = new SwitchCompat(this);
-        show.setChecked(Prefs.homeLogo());
+        final SwitchCompat show = Ui.toggle(this, Prefs.homeLogo());
         switchRow.addView(show);
         wrapper.addView(switchRow);
         final TextView value = Ui.text(this, Prefs.homeLogoScale() + "%", 14,
@@ -1040,14 +1909,7 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void searchEngineDialog() {
-        final String[][] engines = {
-                {"百度", "https://www.baidu.com/s?wd=%s"},
-                {"Bing", "https://www.bing.com/search?q=%s"},
-                {"Google", "https://www.google.com/search?q=%s"},
-                {"搜狗", "https://www.sogou.com/web?query=%s"},
-                {"360", "https://www.so.com/s?q=%s"},
-                {"DuckDuckGo", "https://duckduckgo.com/?q=%s"}
-        };
+        String[][] engines = SEARCH_ENGINES;
         String[] labels = new String[engines.length + 1];
         int checked = -1;
         for (int i = 0; i < engines.length; i++) {
@@ -1066,7 +1928,12 @@ public class SettingsActivity extends AppCompatActivity {
                     } else {
                         Prefs.setSearchEngine(engines[which][1]);
                         toast("已切换为" + engines[which][0]);
-                        buildDesignerRefresh();
+                        // 通用页与定制页都有切换入口，刷新当前所在页面而不是固定跳回定制页
+                        if (cat == null) {
+                            buildMain();
+                        } else {
+                            buildCategory(cat);
+                        }
                     }
                 })
                 .setNegativeButton("取消", null)
@@ -1078,41 +1945,17 @@ public class SettingsActivity extends AppCompatActivity {
         int padH = Ui.dp(this, 20);
         content.setPadding(padH, Ui.dp(this, 4), padH, 0);
 
-        final SwitchCompat cssSwitch = new SwitchCompat(this);
-        cssSwitch.setChecked(CustomTheme.cssEnabled());
+        final SwitchCompat cssSwitch = Ui.toggle(this, CustomTheme.cssEnabled());
         content.addView(themeSwitchRow("启用自定义 CSS", cssSwitch));
-        final EditText cssInput = themeEditor(CustomTheme.css(),
-                "例如：body{background:#0f1415;color:#d8e2e2}");
-        content.addView(cssInput, themeEditorParams());
-
-        final SwitchCompat jsSwitch = new SwitchCompat(this);
-        jsSwitch.setChecked(CustomTheme.jsEnabled());
+        final SwitchCompat jsSwitch = Ui.toggle(this, CustomTheme.jsEnabled());
         content.addView(themeSwitchRow("启用自定义 JS", jsSwitch));
-        final EditText jsInput = themeEditor(CustomTheme.js(),
-                "例如：document.title='H';");
-        content.addView(jsInput, themeEditorParams());
 
-        content.addView(Ui.text(this, "保存后每次网页加载都会注入；内置页面不受影响。", 12,
+        content.addView(Ui.text(this, "正文编辑、导入导出在「自定义 CSS / JS」中完成；保存后刷新网页生效。", 12,
                 R.color.on_surface_variant));
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(content);
-        int maxH = (int) (getResources().getDisplayMetrics().heightPixels * 0.62f);
-        FrameLayout holder = new FrameLayout(this);
-        holder.addView(scroll,
-                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH));
-
-        new MaterialAlertDialogBuilder(this).setTitle("CSS / JS 主题")
-                .setView(holder)
+        new MaterialAlertDialogBuilder(this).setTitle("CSS / JS 快速设置")
+                .setView(content)
                 .setPositiveButton("保存", (d, w) -> {
-                    String css = cssInput.getText().toString();
-                    String js = jsInput.getText().toString();
-                    if (css.length() > CustomTheme.MAX_CHARS || js.length() > CustomTheme.MAX_CHARS) {
-                        toast("内容过长（上限 200000 字符）");
-                        return;
-                    }
-                    CustomTheme.setCss(css);
-                    CustomTheme.setJs(js);
                     CustomTheme.setCssEnabled(cssSwitch.isChecked());
                     CustomTheme.setJsEnabled(jsSwitch.isChecked());
                     toast("已保存，刷新网页后生效");
@@ -1138,80 +1981,176 @@ public class SettingsActivity extends AppCompatActivity {
         return row;
     }
 
-    private EditText themeEditor(String value, String hint) {
-        EditText input = new EditText(this);
-        input.setText(value);
-        input.setHint(hint);
-        input.setTextSize(13);
-        input.setTypeface(Typeface.MONOSPACE);
-        input.setGravity(Gravity.TOP | Gravity.START);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        input.setVerticalScrollBarEnabled(true);
-        input.setHorizontallyScrolling(false);
-        return input;
-    }
-
-    private LinearLayout.LayoutParams themeEditorParams() {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 140));
-        params.setMargins(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
-        return params;
-    }
-
     private void buildDesignerRefresh() {
         buildCategory("custom");
     }
 
     private void designerMore() {
+        // 只保留主页/网页专属项；深色、底栏、模糊等已在「外观」页统一设置
         final String[] items = {
-                "主题模式",
-                "网页深色：" + (Prefs.webDark() ? "开" : "关"),
                 "地址栏显示：" + addressStyleName(Prefs.addressStyle()),
-                "底栏自动隐藏：" + (Prefs.barAutoHide() ? "开" : "关"),
-                "工具栏设置",
-                "定制菜单",
-                CustomTheme.hasContent() ? "CSS / JS 主题（已配置）" : "CSS / JS 主题",
-                "材质与玻璃"
+                "自定义 CSS / JS" + (CustomTheme.hasContent() ? "（已配置）" : ""),
+                "主题包（" + ThemeStore.list().size() + " 个）",
+                "CSS / JS 快速设置"
         };
         new MaterialAlertDialogBuilder(this).setTitle("更多外观")
                 .setItems(items, (d, which) -> {
                     switch (which) {
                         case 0:
-                            themeDialog();
-                            break;
-                        case 1:
-                            boolean dark = !Prefs.webDark();
-                            Prefs.get().edit().putBoolean("web_dark", dark).apply();
-                            toast(dark ? "网页深色已开启" : "网页深色已关闭");
-                            buildDesignerRefresh();
-                            break;
-                        case 2:
                             addressStyleDialog();
                             break;
-                        case 3:
-                            boolean auto = !Prefs.barAutoHide();
-                            Prefs.get().edit().putBoolean("bar_autohide", auto).apply();
-                            toast(auto ? "底栏将随滚动隐藏" : "底栏始终显示");
-                            buildDesignerRefresh();
+                        case 1:
+                            openThemeEditor("local");
                             break;
-                        case 4:
-                            toolbarDialog();
-                            break;
-                        case 5:
-                            MenuDefs.showEditor(this, null);
-                            break;
-                        case 6:
-                            customThemeDialog();
+                        case 2:
+                            themePacksDialog();
                             break;
                         default:
-                            startActivity(new Intent(this, SettingsActivity.class)
-                                    .putExtra("cat", "experimental"));
+                            customThemeDialog();
                             break;
                     }
                 })
                 .setNegativeButton("关闭", null)
                 .show();
+    }
+
+    private void openThemeEditor(String id) {
+        startActivityForResult(new Intent(this, ThemeEditorActivity.class)
+                .putExtra("id", id), REQ_THEME_EDIT);
+    }
+
+    /** 主题包管理：列表、开关、编辑、长按删除、导入。 */
+    private void themePacksDialog() {
+        LinearLayout wrapper = Ui.column(this);
+        wrapper.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8), 0);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = Ui.column(this);
+        scroll.addView(list);
+        int maxH = (int) (getResources().getDisplayMetrics().heightPixels * 0.58f);
+        wrapper.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, maxH));
+
+        list.addView(themeRow("本机自定义 CSS / JS",
+                CustomTheme.hasContent() ? "全部站点 · 已配置" : "全部站点 · 未配置",
+                null, v -> openThemeEditor("local"), null));
+
+        List<ThemePack> packs = ThemeStore.list();
+        if (packs.isEmpty()) {
+            TextView empty = Ui.text(this, "还没有主题包。点下方「导入主题包」选择 .zip / .css / .js。",
+                    13, R.color.on_surface_variant);
+            empty.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+            list.addView(empty);
+        } else {
+            for (ThemePack pack : packs) {
+                list.addView(themePackRow(pack));
+            }
+        }
+
+        LinearLayout footer = Ui.row(this);
+        footer.setPadding(Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6), 0);
+        TextView importRow = Ui.text(this, "导入主题包（.zip / .css / .js）", 14, R.color.primary);
+        importRow.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
+        importRow.setBackground(Ui.ripple(this));
+        importRow.setOnClickListener(v -> pickThemePack());
+        footer.addView(importRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        wrapper.addView(footer);
+
+        new MaterialAlertDialogBuilder(this).setTitle("主题包")
+                .setView(wrapper)
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private LinearLayout themePackRow(final ThemePack pack) {
+        SwitchCompat toggle = Ui.toggle(this, pack.enabled);
+        toggle.setOnCheckedChangeListener((button, checked) -> {
+            ThemeStore.setEnabled(pack.id, checked);
+            toast(checked ? "已启用：" + pack.name : "已停用：" + pack.name);
+        });
+        LinearLayout row = themeRow(pack.name,
+                pack.versionLabel() + " · " + pack.authorLabel() + " · " + pack.scopeLabel(),
+                toggle, v -> openThemeEditor(pack.id), v -> {
+                    confirmDeletePack(pack);
+                    return true;
+                });
+        return row;
+    }
+
+    private LinearLayout themeRow(String title, String summary, View right,
+                                  View.OnClickListener click, View.OnLongClickListener longClick) {
+        LinearLayout row = Ui.row(this);
+        row.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
+        row.setMinimumHeight(Ui.dp(this, 60));
+        row.setBackground(Ui.ripple(this));
+        LinearLayout texts = Ui.column(this);
+        texts.addView(Ui.text(this, title, 15, R.color.on_surface));
+        if (summary != null && !summary.isEmpty()) {
+            TextView sub = Ui.text(this, summary, 12, R.color.on_surface_variant);
+            sub.setSingleLine(true);
+            sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            texts.addView(sub);
+        }
+        row.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (right != null) {
+            row.addView(right);
+        }
+        row.setOnClickListener(click);
+        if (longClick != null) {
+            row.setOnLongClickListener(v -> {
+                Haptics.longPress(row);
+                return longClick.onLongClick(v);
+            });
+        }
+        return row;
+    }
+
+    private void confirmDeletePack(final ThemePack pack) {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("删除主题包")
+                .setMessage("「" + pack.name + "」及其 CSS / JS 文件会被删除，无法恢复。")
+                .setPositiveButton("删除", (d, w) -> {
+                    ThemeStore.delete(pack.id);
+                    toast("已删除：" + pack.name);
+                    buildDesignerRefresh();
+                    themePacksDialog();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void pickThemePack() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/zip", "application/x-zip-compressed", "text/css",
+                "text/javascript", "application/javascript", "text/plain",
+                "application/octet-stream"
+        });
+        try {
+            startActivityForResult(intent, REQ_THEME_ZIP);
+        } catch (Throwable t) {
+            toast("无法打开文件选择器");
+        }
+    }
+
+    private String displayName(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) {
+                    String value = cursor.getString(index);
+                    if (value != null && !value.trim().isEmpty()) {
+                        return value;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        String fallback = uri.getLastPathSegment();
+        return fallback == null ? "theme" : fallback;
     }
 
     private String addressStyleName(int style) {
@@ -1342,49 +2281,64 @@ public class SettingsActivity extends AppCompatActivity {
         }, "home-bg-save").start();
     }
 
-    private void flat(String title, String summary, View right, Runnable action) {
+    private LinearLayout flat(String title, String summary, View right, Runnable action) {
         LinearLayout row = Ui.row(this);
-        row.setPadding(Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 20), Ui.dp(this, 16));
-        row.setMinimumHeight(Ui.dp(this, 62));
+        row.setPadding(Ui.dp(this, Ui.ROW_PAD_H), Ui.dp(this, Ui.ROW_PAD_V),
+                Ui.dp(this, Ui.ROW_PAD_H), Ui.dp(this, Ui.ROW_PAD_V));
+        row.setMinimumHeight(Ui.dp(this, Ui.ROW_H));
         if (action != null) {
             row.setBackground(Ui.ripple(this));
             row.setOnClickListener(v -> action.run());
         }
         LinearLayout texts = Ui.column(this);
-        texts.addView(Ui.text(this, title, 14, R.color.on_surface));
+        texts.addView(Ui.text(this, title, Ui.ROW_TITLE, R.color.on_surface));
         if (summary != null && !summary.isEmpty()) {
-            texts.addView(Ui.text(this, summary, 12, R.color.on_surface_variant));
+            texts.addView(Ui.text(this, summary, Ui.ROW_SUB, R.color.on_surface_variant));
         }
         row.addView(texts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (right != null) {
             row.addView(right);
         }
-        content.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        Ui.addRow(content, row);
+        return row;
     }
 
-    private void switchFlat(String title, String summary, boolean checked,
+    /** 定时深色未开启时，起止时间行置灰且不可点。 */
+    private void dimTimeRows(boolean enabled, LinearLayout[] rows) {
+        for (LinearLayout row : rows) {
+            if (row == null) {
+                continue;
+            }
+            row.setAlpha(enabled ? 1f : 0.45f);
+            row.setClickable(enabled);
+        }
+    }
+
+    private LinearLayout switchFlat(String title, String summary, boolean checked,
                             final BooleanSaver saver) {
         LinearLayout row = Ui.row(this);
-        row.setPadding(Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16));
-        row.setMinimumHeight(Ui.dp(this, 62));
+        row.setPadding(Ui.dp(this, Ui.ROW_PAD_H), Ui.dp(this, Ui.ROW_PAD_V),
+                Ui.dp(this, 14), Ui.dp(this, Ui.ROW_PAD_V));
+        row.setMinimumHeight(Ui.dp(this, Ui.ROW_H));
         row.setBackground(Ui.ripple(this));
         LinearLayout texts = Ui.column(this);
-        texts.addView(Ui.text(this, title, 14, R.color.on_surface));
+        texts.addView(Ui.text(this, title, Ui.ROW_TITLE, R.color.on_surface));
         if (summary != null && !summary.isEmpty()) {
-            texts.addView(Ui.text(this, summary, 12, R.color.on_surface_variant));
+            texts.addView(Ui.text(this, summary, Ui.ROW_SUB, R.color.on_surface_variant));
         }
         row.addView(texts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final DotToggle toggle = new DotToggle(this, checked);
-        row.addView(toggle, new LinearLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18)));
+        final SwitchCompat toggle = Ui.toggle(this, checked);
+        toggle.setClickable(false);
+        toggle.setFocusable(false);
+        row.addView(toggle);
         row.setOnClickListener(v -> {
             toggle.setChecked(!toggle.isChecked());
             saver.save(toggle.isChecked());
         });
-        content.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        Ui.addRow(content, row);
+        return row;
     }
 
     private boolean pref(String key) {
@@ -1400,26 +2354,34 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void info(String title, String message) {
-        new MaterialAlertDialogBuilder(this).setTitle(title).setMessage(message)
-                .setPositiveButton("好", null).show();
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(com.h.browser.i18n.L.t(title))
+                .setMessage(com.h.browser.i18n.L.t(message))
+                .setPositiveButton(com.h.browser.i18n.L.t("好"), null).show();
     }
 
     private void toast(String message) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, com.h.browser.i18n.L.t(message), Toast.LENGTH_SHORT).show();
     }
 
     private void themeDialog() {
-        int mode = Prefs.get().getInt("theme_mode", 0);
-        new MaterialAlertDialogBuilder(this).setTitle("夜间模式")
-                .setSingleChoiceItems(new String[]{"跟随系统", "浅色", "深色"}, mode,
-                        (dialog, which) -> {
+        // 定时深色优先：选中「定时」时保留起止时间，按当前时刻决定首帧深浅
+        int checked = Prefs.darkSchedule() ? 3 : Prefs.get().getInt("theme_mode", 0);
+        new MaterialAlertDialogBuilder(this).setTitle("界面主题")
+                .setSingleChoiceItems(new String[]{"跟随系统", "浅色", "深色", "定时（按起止时间）"},
+                        checked, (dialog, which) -> {
                             dialog.dismiss();
-                            Prefs.get().edit().putInt("theme_mode", which).apply();
-                            AppCompatDelegate.setDefaultNightMode(which == 1
-                                    ? AppCompatDelegate.MODE_NIGHT_NO
-                                    : which == 2 ? AppCompatDelegate.MODE_NIGHT_YES
-                                    : AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
-                            recreate();
+                            Prefs.setDarkSchedule(which == 3);
+                            int target = which == 3 ? 0 : which;
+                            Prefs.get().edit().putInt("theme_mode", target).apply();
+                            boolean night = which == 2 || (which == 3 && Prefs.inDarkWindow());
+                            ThemeSwap.prepare(this, night);
+                            // 预涂目标底色后直接切换，避免重建后停留在旧帧
+                            AppCompatDelegate.setDefaultNightMode(
+                                    which == 2 ? AppCompatDelegate.MODE_NIGHT_YES
+                                            : which == 1 ? AppCompatDelegate.MODE_NIGHT_NO
+                                            : night ? AppCompatDelegate.MODE_NIGHT_YES
+                                            : AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
                         })
                 .setNegativeButton("取消", null)
                 .show();
@@ -1669,6 +2631,67 @@ public class SettingsActivity extends AppCompatActivity {
         });
     }
 
+    private String languageName() {
+        switch (Prefs.language()) {
+            case "zh":
+                return "简体中文";
+            case "en":
+                return "English";
+            default:
+                return "跟随系统";
+        }
+    }
+
+    private String edgeModeName() {
+        switch (Prefs.edgeMode()) {
+            case 0:
+                return "关闭";
+            case 2:
+                return "切换标签";
+            default:
+                return "前进后退";
+        }
+    }
+
+    private void edgeModeDialog() {
+        new MaterialAlertDialogBuilder(this).setTitle("边缘滑动")
+                .setSingleChoiceItems(new String[]{"关闭", "前进后退", "切换标签"},
+                        Prefs.edgeMode(), (dialog, which) -> {
+                            dialog.dismiss();
+                            Prefs.setEdgeMode(which);
+                            recreate();
+                        })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void skinDialog() {        String[] labels = new String[Skins.ALL.length];
+        int checked = 0;
+        for (int i = 0; i < Skins.ALL.length; i++) {
+            labels[i] = Skins.ALL[i].name;
+            if (Skins.ALL[i].id.equals(Skins.current().id)) {
+                checked = i;
+            }
+        }
+        sheetChoice("主页皮肤", labels, checked, which -> {
+            Prefs.setSkinId(Skins.ALL[which].id);
+            toast("已切换到「" + Skins.ALL[which].name + "」");
+            recreate();
+        });
+    }
+
+    private void languageDialog() {
+        final String[] tags = {"system", "zh", "en"};
+        String[] labels = {"跟随系统", "简体中文", "English"};
+        int checked = Arrays.asList(tags).indexOf(Prefs.language());
+        sheetChoice("语言", labels, Math.max(checked, 0), which -> {
+            Prefs.setLanguage(tags[which]);
+            com.h.browser.HApp.applyLocale();
+            com.h.browser.i18n.L.refresh(this);
+            recreate();
+        });
+    }
+
     private void backupDialog() {
         final GlassSheet sheet = new GlassSheet(this);
         sheet.setPaneTitle("备份与恢复");
@@ -1853,12 +2876,22 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void feedback() {
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW,
-                    Uri.parse("https://github.com/zejiahuang/H-browser/issues/new")));
-        } catch (Throwable t) {
-            toast("没有可用的浏览器");
-        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("意见反馈")
+                .setItems(new String[]{"在 GitHub 提交 Issue", "发送邮件"}, (d, which) -> {
+                    try {
+                        if (which == 0) {
+                            startActivity(new Intent(Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/zejiahuang/H-browser/issues/new")));
+                        } else {
+                            startActivity(new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")));
+                        }
+                    } catch (Throwable t) {
+                        toast("没有可用的应用");
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void uaDialog() {
@@ -2045,6 +3078,8 @@ public class SettingsActivity extends AppCompatActivity {
         }
         try {
             UserScripts.Script script = UserScripts.install(this, source);
+            new Thread(() -> UserScripts.downloadDependencies(getApplicationContext(), script),
+                    "us-require").start();
             toast("已安装：" + script.name);
             buildCategory("scripts");
             return true;
@@ -2055,25 +3090,27 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void buildExperimental() {
-        switchFlat("模糊效果", "为菜单、悬浮工具栏与页面顶部启用玻璃模糊",
-                Glass.enabled(), value -> {
-                    setPref("glass", value);
-                    recreate();
-                });
         switchFlat("在设置中显示背景", "设置页以半透明玻璃浮在壁纸之上",
                 pref("settings_wallpaper"), value -> {
                     setPref("settings_wallpaper", value);
                     recreate();
                 });
+        if (com.h.browser.BuildConfig.DEBUG) {
+            switchFlat("允许调试网页", "启用 WebView 远程调试，仅调试版可见",
+                    pref("debug_web"), value -> {
+                        setPref("debug_web", value);
+                        WebView.setWebContentsDebuggingEnabled(value);
+                    });
+        }
     }
 
     private void sheetChoice(String title, String[] labels, int checked,
                              java.util.function.IntConsumer onPick) {
         GlassSheet sheet = new GlassSheet(this);
-        sheet.setPaneTitle(title);
+        sheet.setPaneTitle(com.h.browser.i18n.L.t(title));
         LinearLayout list = sheet.content();
         int edge = Ui.dp(this, 18);
-        TextView head = Ui.text(this, title, 18, R.color.on_surface);
+        TextView head = Ui.text(this, com.h.browser.i18n.L.t(title), 18, R.color.on_surface);
         head.setPadding(edge, Ui.dp(this, 16), edge, Ui.dp(this, 8));
         list.addView(head);
         for (int i = 0; i < labels.length; i++) {
@@ -2082,7 +3119,7 @@ public class SettingsActivity extends AppCompatActivity {
             row.setMinimumHeight(Ui.dp(this, 52));
             row.setPadding(edge, Ui.dp(this, 10), edge, Ui.dp(this, 10));
             row.setBackground(Ui.ripple(this));
-            row.addView(Ui.text(this, labels[i], 16,
+            row.addView(Ui.text(this, com.h.browser.i18n.L.t(labels[i]), 16,
                     index == checked ? R.color.primary : R.color.on_surface),
                     new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             if (index == checked) {
@@ -2114,27 +3151,19 @@ public class SettingsActivity extends AppCompatActivity {
         });
     }
 
-    private String toolbarSummary() {
-        List<String> names = new ArrayList<>();
-        for (String id : Prefs.toolbarItems().split(",")) {
-            String name = toolbarName(id);
-            if (!name.isEmpty()) names.add(name);
-        }
-        return names.isEmpty() ? "仅菜单" : String.join(" · ", names);
-    }
-
-    private static String toolbarName(String id) {
-        return ToolbarDefs.name(id);
-    }
-
-    private TextView actionText(String label, final Runnable action) {
-        TextView view = Ui.text(this, label, 14, R.color.primary);
-        int h = Ui.dp(this, 8);
-        int w = Ui.dp(this, 12);
-        view.setPadding(w, h, w, h);
-        view.setBackground(Ui.ripple(this));
-        view.setOnClickListener(v -> action.run());
-        return view;
+    /** 面板里的小图标操作（上移/下移），与工具栏按钮同一套水波纹与着色。 */
+    private androidx.appcompat.widget.AppCompatImageButton iconAction(int icon, float rotation,
+            String description, Runnable action) {
+        androidx.appcompat.widget.AppCompatImageButton button =
+                new androidx.appcompat.widget.AppCompatImageButton(this);
+        button.setImageResource(icon);
+        button.setRotation(rotation);
+        button.setColorFilter(Ui.color(this, R.color.on_surface_variant));
+        button.setBackground(Ui.ripple(this));
+        button.setPadding(Ui.dp(this, 9), Ui.dp(this, 9), Ui.dp(this, 9), Ui.dp(this, 9));
+        button.setContentDescription(description);
+        button.setOnClickListener(v -> action.run());
+        return button;
     }
 
     private void toolbarDialog() {
@@ -2164,7 +3193,8 @@ public class SettingsActivity extends AppCompatActivity {
             TextView title = Ui.text(this, "工具栏设置", 18, R.color.on_surface);
             title.setPadding(edge, edge, edge, Ui.dp(this, 2));
             list.addView(title);
-            TextView note = Ui.text(this, "调整顺序，或隐藏不常用的按钮。", 13,
+            TextView note = Ui.text(this, "已显示 " + (names.size() - hidden.size()) + " / "
+                    + ToolbarDefs.MAX_VISIBLE + "，开关控制显示，箭头调整顺序。", Ui.ROW_SUB,
                     R.color.on_surface_variant);
             note.setPadding(edge, Ui.dp(this, 2), edge, Ui.dp(this, 8));
             list.addView(note);
@@ -2173,42 +3203,40 @@ public class SettingsActivity extends AppCompatActivity {
                 final String id = order.get(i);
                 final boolean fixed = id.equals("menu");
                 LinearLayout row = Ui.row(this);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setMinimumHeight(Ui.dp(this, 48));
-                row.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
-                row.addView(Ui.text(this, names.get(id), 16, R.color.on_surface),
+                row.setMinimumHeight(Ui.dp(this, 52));
+                row.setPadding(edge, 0, Ui.dp(this, 4), 0);
+                row.addView(Ui.text(this, names.get(id), Ui.ROW_TITLE, R.color.on_surface),
                         new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                row.addView(actionText(fixed ? "固定" : (hidden.contains(id) ? "隐藏" : "显示"), () -> {
-                    if (fixed) {
-                        return;
-                    }
-                    if (hidden.contains(id)) {
-                        int visible = 0;
-                        for (String name : names.keySet()) {
-                            if (!hidden.contains(name)) {
-                                visible++;
-                            }
-                        }
-                        if (visible >= ToolbarDefs.MAX_VISIBLE) {
-                            toast("最多显示 " + ToolbarDefs.MAX_VISIBLE + " 个按钮");
-                            return;
-                        }
-                        hidden.remove(id);
-                    } else {
-                        hidden.add(id);
-                    }
-                    render[0].run();
-                }));
-                row.addView(actionText("↑", () -> {
+                row.addView(iconAction(R.drawable.ic_chevron, -90, "上移", () -> {
                     if (index == 0) return;
                     order.add(index - 1, order.remove(index));
                     render[0].run();
-                }));
-                row.addView(actionText("↓", () -> {
+                }), new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)));
+                row.addView(iconAction(R.drawable.ic_chevron, 90, "下移", () -> {
                     if (index == order.size() - 1) return;
                     order.add(index + 1, order.remove(index));
                     render[0].run();
-                }));
+                }), new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)));
+                final SwitchCompat toggle = Ui.toggle(this, !hidden.contains(id));
+                toggle.setEnabled(!fixed);
+                toggle.setClickable(false);
+                toggle.setFocusable(false);
+                row.addView(toggle);
+                if (!fixed) {
+                    row.setOnClickListener(v -> {
+                        if (hidden.contains(id)
+                                && names.size() - hidden.size() >= ToolbarDefs.MAX_VISIBLE) {
+                            toast("最多显示 " + ToolbarDefs.MAX_VISIBLE + " 个按钮");
+                            return;
+                        }
+                        if (hidden.contains(id)) {
+                            hidden.remove(id);
+                        } else {
+                            hidden.add(id);
+                        }
+                        render[0].run();
+                    });
+                }
                 list.addView(row);
             }
             TextView save = Ui.text(this, "保存", 15, R.color.primary);
@@ -2287,8 +3315,39 @@ public class SettingsActivity extends AppCompatActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SCRIPT_EDIT) {
+            if (resultCode == RESULT_OK) {
+                buildCategory("scripts");
+            }
+            return;
+        }
+        if (requestCode == REQ_THEME_EDIT) {
+            if (resultCode == RESULT_OK) {
+                buildDesignerRefresh();
+            }
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         final Uri uri = data.getData();
+        if (requestCode == REQ_THEME_ZIP) {
+            final String name = displayName(uri);
+            new Thread(() -> {
+                try {
+                    ThemePack pack = name.toLowerCase(Locale.ROOT).endsWith(".zip")
+                            ? ThemeStore.installZip(this, uri)
+                            : ThemeStore.installFile(this, uri, name);
+                    runOnUiThread(() -> {
+                        toast("已导入：" + pack.name);
+                        buildDesignerRefresh();
+                        themePacksDialog();
+                    });
+                } catch (Throwable t) {
+                    runOnUiThread(() -> toast(t.getMessage() == null
+                            ? "导入主题包失败" : t.getMessage()));
+                }
+            }).start();
+            return;
+        }
         if (requestCode == REQ_IMPORT_BM) {
             new Thread(() -> {
                 try (InputStream in = getContentResolver().openInputStream(uri)) {
@@ -2397,37 +3456,4 @@ public class SettingsActivity extends AppCompatActivity {
         return mask == 0 ? BackupArchive.ALL : mask;
     }
 
-    private static final class DotToggle extends View {
-        private boolean checked;
-
-        DotToggle(Context context, boolean checked) {
-            super(context);
-            this.checked = checked;
-            setContentDescription(checked ? "已开启" : "已关闭");
-            apply();
-        }
-
-        boolean isChecked() {
-            return checked;
-        }
-
-        void setChecked(boolean value) {
-            checked = value;
-            setContentDescription(value ? "已开启" : "已关闭");
-            apply();
-        }
-
-        private void apply() {
-            GradientDrawable bg = new GradientDrawable();
-            bg.setShape(GradientDrawable.OVAL);
-            if (checked) {
-                bg.setColor(Ui.color(getContext(), R.color.primary));
-            } else {
-                bg.setColor(Color.TRANSPARENT);
-                bg.setStroke(Math.max(2, (int) (1.5f * getResources()
-                        .getDisplayMetrics().density)), 0xFF3C3C3C);
-            }
-            setBackground(bg);
-        }
-    }
 }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ 冷启动：系统启动页底色与主页一致，避免先白后青的两帧闪 -->
+    <style name="Theme.HBrowser" parent="Theme.HBrowser.Base">
+        <item name="android:windowSplashScreenBackground">@color/surface</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+    </style>
+</resources>

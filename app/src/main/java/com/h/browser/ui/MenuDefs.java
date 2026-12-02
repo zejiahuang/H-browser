@@ -59,8 +59,10 @@ public final class MenuDefs {
             new Item("save", "保存", R.drawable.ic_save, true),
             new Item("offline", "离线页面", R.drawable.ic_offline, false),
             new Item("translate", "翻译", R.drawable.ic_translate, true),
+            new Item("pagetranslate", "整页翻译", R.drawable.ic_translate, true),
             new Item("source", "源码", R.drawable.ic_source, true),
             new Item("fullscreen", "全屏", R.drawable.ic_fullscreen, false),
+            new Item("pip", "画中画", R.drawable.ic_pip, true),
             new Item("images", "有图模式", R.drawable.ic_image, false),
             new Item("sniffer", "资源嗅探", R.drawable.ic_wave_square, false),
             new Item("site_settings", "网站设定", R.drawable.ic_shield_check, false),
@@ -97,7 +99,7 @@ public final class MenuDefs {
 
     public static String labelOf(String id) {
         Item item = BY_ID.get(id);
-        return item == null ? id : item.label;
+        return item == null ? id : com.h.browser.i18n.L.t(item.label);
     }
 
     public static int iconOf(String id) {

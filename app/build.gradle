@@ -16,8 +16,8 @@ android {
         applicationId "com.h.browser"
         minSdk 21
         targetSdk 36
-        versionCode 6
-        versionName "0.4.0-dev"
+        versionCode 10
+        versionName "0.6.2"
         vectorDrawables.useSupportLibrary true
         resConfigs "zh", "zh-rCN", "zh-rTW", "en"
     }
@@ -76,6 +76,7 @@ android {
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'com.google.android.material:material:1.10.0'
+    implementation 'androidx.browser:browser:1.8.0'
     implementation 'androidx.webkit:webkit:1.13.0'
     implementation 'androidx.biometric:biometric:1.1.0'
     implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'

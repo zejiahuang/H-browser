@@ -28,6 +28,7 @@ public final class VaultStore {
 
     public static final class Entry {
         public String title = "";
+        public String url = "";
         public String user = "";
         public String pass = "";
     }
@@ -61,6 +62,7 @@ public final class VaultStore {
                 JSONObject object = array.getJSONObject(i);
                 Entry entry = new Entry();
                 entry.title = object.optString("title", "");
+                entry.url = object.optString("url", "");
                 entry.user = object.optString("user", "");
                 entry.pass = object.optString("pass", "");
                 entries.add(entry);
@@ -75,6 +77,7 @@ public final class VaultStore {
         for (Entry entry : entries) {
             array.put(new JSONObject()
                     .put("title", entry.title)
+                    .put("url", entry.url)
                     .put("user", entry.user)
                     .put("pass", entry.pass));
         }

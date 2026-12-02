@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.HBrowser" parent="Theme.Material3.DayNight.NoActionBar">
+    <!-- 全部主题项集中在 Base，values-v31 复用同一份并追加启动页属性 -->
+    <style name="Theme.HBrowser.Base" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/primary</item>
         <item name="colorOnPrimary">@color/on_primary</item>
         <item name="colorPrimaryContainer">@color/primary_container</item>
@@ -25,7 +26,18 @@
         <item name="android:navigationBarColor">@color/surface</item>
         <item name="android:windowBackground">@color/surface</item>
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.HBrowser.GlassDialog</item>
+        <item name="android:windowAnimationStyle">@style/Animation.HBrowser</item>
     </style>
+
+    <!-- 页面切换统一淡入淡出：新页淡入、旧页保持，返回时反过来 -->
+    <style name="Animation.HBrowser" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/h_fade_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/h_fade_hold</item>
+        <item name="android:activityCloseEnterAnimation">@anim/h_fade_hold</item>
+        <item name="android:activityCloseExitAnimation">@anim/h_fade_out</item>
+    </style>
+
+    <style name="Theme.HBrowser" parent="Theme.HBrowser.Base" />
 
     <style name="ShapeAppearance.HBrowser.Dialog" parent="">
         <item name="cornerFamily">rounded</item>

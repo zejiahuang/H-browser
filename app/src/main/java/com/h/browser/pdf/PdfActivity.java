@@ -34,13 +34,13 @@ public class PdfActivity extends AppCompatActivity {
         root.addView(Ui.topBar(this, "PDF 预览"));
         ScrollView scroll = new ScrollView(this);
         pages = Ui.column(this);
-        pages.setPadding(0, 0, 0, Ui.dp(this, 16));
+        pages.setPadding(0, 0, 0, Ui.dp(this, 24));
         scroll.addView(pages);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         status = Ui.text(this, "正在渲染…", 14, R.color.on_surface_variant);
-        status.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8));
+        status.setPadding(Ui.dp(this, 26), Ui.dp(this, 8), Ui.dp(this, 26), Ui.dp(this, 8));
         pages.addView(status);
 
         Uri uri;

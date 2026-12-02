@@ -20,18 +20,53 @@ public final class Backup {
     }
 
     public static void exportBookmarks(Context context, OutputStream out) throws Exception {
+        Db db = Db.get(context);
+        List<Db.Folder> folders = db.folders();
+        List<Db.Item> items = db.bookmarks(10000);
         StringBuilder sb = new StringBuilder();
         sb.append("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n");
         sb.append("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n");
         sb.append("<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n");
-        for (Db.Item item : Db.get(context).bookmarks(10000)) {
-            sb.append("    <DT><A HREF=\"").append(escape(item.url)).append("\" ADD_DATE=\"")
-                    .append(item.time / 1000).append("\">")
-                    .append(escape(item.title)).append("</A>\n");
-        }
+        appendAnchors(sb, items, Db.ROOT_FOLDER, 1);
+        appendChildFolders(sb, folders, items, Db.ROOT_FOLDER, 1);
         sb.append("</DL><p>\n");
         out.write(sb.toString().getBytes(StandardCharsets.UTF_8));
         out.flush();
+    }
+
+    private static void appendAnchors(StringBuilder sb, List<Db.Item> items, long folderId, int depth) {
+        String indent = repeat("    ", depth);
+        for (Db.Item item : items) {
+            if (item.folder != folderId) {
+                continue;
+            }
+            sb.append(indent).append("<DT><A HREF=\"").append(escape(item.url))
+                    .append("\" ADD_DATE=\"").append(item.time / 1000).append("\">")
+                    .append(escape(item.title)).append("</A>\n");
+        }
+    }
+
+    private static void appendChildFolders(StringBuilder sb, List<Db.Folder> folders,
+                                           List<Db.Item> items, long parent, int depth) {
+        String indent = repeat("    ", depth);
+        for (Db.Folder folder : folders) {
+            if (folder.parent != parent || folder.id == Db.ROOT_FOLDER) {
+                continue;
+            }
+            sb.append(indent).append("<DT><H3>").append(escape(folder.name)).append("</H3>\n");
+            sb.append(indent).append("<DL><p>\n");
+            appendAnchors(sb, items, folder.id, depth + 1);
+            appendChildFolders(sb, folders, items, folder.id, depth + 1);
+            sb.append(indent).append("</DL><p>\n");
+        }
+    }
+
+    private static String repeat(String value, int count) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            sb.append(value);
+        }
+        return sb.toString();
     }
 
     public static int importBookmarks(Context context, InputStream in) throws Exception {
@@ -45,6 +80,32 @@ public final class Backup {
             }
         }
         String html = new String(buffer.toByteArray(), StandardCharsets.UTF_8);
+        Db db = Db.get(context);
+        int first = indexOfIgnoreCase(html, "<DT><H3");
+        if (first < 0) {
+            return importAnchors(context, html, Db.ROOT_FOLDER);
+        }
+        int count = importAnchors(context, html.substring(0, first), Db.ROOT_FOLDER);
+        String rest = html.substring(first);
+        String[] segments = rest.split("(?i)<DT><H3");
+        for (String segment : segments) {
+            int open = segment.indexOf('>');
+            int close = indexOfIgnoreCase(segment, "</H3>");
+            if (open < 0 || close <= open) {
+                continue;
+            }
+            String name = decode(segment.substring(open + 1, close)
+                    .replaceAll("<[^>]+>", "")).trim();
+            if (name.isEmpty()) {
+                name = "分组";
+            }
+            long folder = db.folderByName(name, Db.ROOT_FOLDER);
+            count += importAnchors(context, segment.substring(close + 5), folder);
+        }
+        return count;
+    }
+
+    private static int importAnchors(Context context, String html, long folder) {
         Matcher matcher = ANCHOR.matcher(html);
         int count = 0;
         while (matcher.find()) {
@@ -53,10 +114,15 @@ public final class Backup {
                 continue;
             }
             String title = decode(matcher.group(2).replaceAll("<[^>]+>", "")).trim();
-            Db.get(context).addBookmark(title.isEmpty() ? url : title, url);
+            Db.get(context).addBookmark(title.isEmpty() ? url : title, url, folder);
             count++;
         }
         return count;
+    }
+
+    private static int indexOfIgnoreCase(String value, String needle) {
+        return value.toLowerCase(java.util.Locale.US)
+                .indexOf(needle.toLowerCase(java.util.Locale.US));
     }
 
     public static void exportHistory(Context context, OutputStream out) throws Exception {

@@ -1,11 +1,5 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24"
-    android:tint="?attr/colorControlNormal">
-    <path android:fillColor="#00000000"
-        android:strokeColor="@android:color/white"
-        android:strokeWidth="1.6"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M10,8.2l1.75,3.55 3.9,0.57 -2.82,2.75 0.67,3.88L10,16.12l-3.5,2.83 0.67,-3.88 -2.82,-2.75 3.9,-0.57zM18.2,3.6v4M16.2,5.6h4" />
-</vector>
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 图标来自 Ion 润形图标包：96px 原图放 xxxhdpi 即 24dp，由主题统一着色 -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/ion_ic_star_filled"
+    android:tint="?attr/colorControlNormal" />

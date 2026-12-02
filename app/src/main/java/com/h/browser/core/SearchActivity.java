@@ -3,20 +3,19 @@ package com.h.browser.core;
 import android.app.SearchManager;
 import android.content.Intent;
 import android.os.Bundle;
-import android.view.Gravity;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.AppCompatImageButton;
-import androidx.core.content.ContextCompat;
 
 import com.h.browser.R;
 import com.h.browser.data.Prefs;
+import com.h.browser.ui.Ui;
 
+/** 搜索页：与设置页同一套顶栏与圆角输入框。 */
 public class SearchActivity extends AppCompatActivity {
 
     private EditText input;
@@ -25,39 +24,36 @@ public class SearchActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Prefs.init(this);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(12), dp(12), dp(12), dp(12));
-        root.setBackgroundColor(ContextCompat.getColor(this, R.color.surface));
+        Ui.applyMonet(this);
+        LinearLayout root = Ui.screen(this);
+        root.addView(Ui.topBar(this, "搜索"));
 
-        TextView title = new TextView(this);
-        title.setText(R.string.app_name);
-        title.setTextSize(18);
-        title.setGravity(Gravity.CENTER_VERTICAL);
-        title.setPadding(dp(8), dp(4), 0, dp(10));
-        root.addView(title);
+        LinearLayout body = Ui.column(this);
+        body.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+        root.addView(body, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-
-        input = new EditText(this);
+        LinearLayout row = Ui.row(this);
+        input = Ui.field(this, "搜索或输入网址");
         input.setSingleLine(true);
-        input.setHint("搜索或输入网址");
-        input.setTextSize(16);
         input.setImeOptions(EditorInfo.IME_ACTION_GO);
-        input.setPadding(dp(16), dp(10), dp(16), dp(10));
         row.addView(input, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         AppCompatImageButton go = new AppCompatImageButton(this);
         go.setImageResource(R.drawable.ic_search);
+        go.setColorFilter(Ui.color(this, R.color.primary));
         go.setContentDescription("搜索");
+        go.setBackground(Ui.ripple(this));
+        int pad = Ui.dp(this, 10);
+        go.setPadding(pad, pad, pad, pad);
         go.setOnClickListener(v -> submit());
-        row.addView(go, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        root.addView(row);
-
-        setContentView(root);
+        LinearLayout.LayoutParams goParams = new LinearLayout.LayoutParams(
+                Ui.dp(this, 44), Ui.dp(this, 44));
+        goParams.setMarginStart(Ui.dp(this, 8));
+        row.addView(go, goParams);
+        body.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         String query = getIntent().getStringExtra(SearchManager.QUERY);
         if (query != null) {
@@ -68,10 +64,7 @@ public class SearchActivity extends AppCompatActivity {
             return true;
         });
         input.requestFocus();
-    }
-
-    private int dp(int value) {
-        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+        Ui.enterTransition(this);
     }
 
     private void submit() {

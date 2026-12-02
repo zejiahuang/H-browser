@@ -8,14 +8,15 @@ import java.util.Map;
 /** 底栏工具按钮的 id/名称总表，读写时统一截断到最多 8 个并保证含菜单。 */
 public final class ToolbarDefs {
 
-    public static final int MAX_VISIBLE = 8;
+    public static final int MAX_VISIBLE = 6;
 
+    /** 刷新由地址栏右侧按钮承担，不再放进底栏，避免同一个动作出现两个入口。 */
     public static final String[] IDS = {
-            "back", "forward", "home", "refresh", "tabs", "newtab", "bookmarks",
+            "back", "forward", "home", "tabs", "newtab", "bookmarks",
             "downloads", "share", "search", "find", "settings", "ai", "menu"};
 
     public static final String[] NAMES = {
-            "后退", "前进", "主页", "刷新", "标签", "新标签", "书签",
+            "后退", "前进", "主页", "标签", "新标签", "书签",
             "下载", "分享", "搜索", "页内查找", "设置", "AI", "菜单"};
 
     private ToolbarDefs() {

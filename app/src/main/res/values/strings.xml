@@ -6,4 +6,18 @@
     <string name="search_widget_desc">氢 搜索</string>
     <string name="search_widget_transparent_name">氢 搜索（透明）</string>
     <string name="channel_read_aloud">朗读</string>
+    <string name="sec_common">常用</string>
+    <string name="sec_clear_exit">退出清理</string>
+    <string name="sec_home_look">主页外观</string>
+    <string name="sec_layout">布局</string>
+    <string name="sec_home_behavior">主页行为</string>
+    <string name="sec_dark_mode">深色模式</string>
+    <string name="sec_motion">动效与规范</string>
+    <string name="sec_toolbar">工具栏</string>
+    <string name="sec_material">材质</string>
+    <string name="sec_search_engine">搜索引擎</string>
+    <string name="sec_address_bar">地址栏</string>
+    <string name="sec_reading_media">阅读与媒体</string>
+    <string name="sec_gesture">手势与操控</string>
+    <string name="sec_tabs">标签页</string>
 </resources>

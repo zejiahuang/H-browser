@@ -5,4 +5,18 @@
     <string name="search_widget_hint">Search or type a URL</string>
     <string name="search_widget_desc">Hydrogen Search</string>
     <string name="channel_read_aloud">Read aloud</string>
+    <string name="sec_common">Common</string>
+    <string name="sec_clear_exit">Clear on exit</string>
+    <string name="sec_home_look">Home appearance</string>
+    <string name="sec_layout">Layout</string>
+    <string name="sec_home_behavior">Home behavior</string>
+    <string name="sec_dark_mode">Dark mode</string>
+    <string name="sec_motion">Motion &amp; tokens</string>
+    <string name="sec_toolbar">Toolbar</string>
+    <string name="sec_material">Materials</string>
+    <string name="sec_search_engine">Search engine</string>
+    <string name="sec_address_bar">Address bar</string>
+    <string name="sec_reading_media">Reading &amp; media</string>
+    <string name="sec_gesture">Gestures</string>
+    <string name="sec_tabs">Tabs</string>
 </resources>

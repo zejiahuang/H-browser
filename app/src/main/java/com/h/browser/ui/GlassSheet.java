@@ -33,6 +33,7 @@ public final class GlassSheet {
     private final LinearLayout list;
     private final GlassDrawable glass;
     private final GlassShadowView shadow;
+    private final View scrim;
     private final int sidePadding;
     private final FrameLayout.LayoutParams sheetParams;
     private final Runnable closeAnim;
@@ -80,12 +81,28 @@ public final class GlassSheet {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         floating = new SheetGesture(activity);
+        // 面板内可能含左滑行，横向手势交给内容自己处理
+        floating.setHorizontalEnabled(false);
         floating.setClipChildren(false);
         floating.setClipToPadding(false);
         // 背景层只负责点按关闭，不进入 TalkBack 焦点链
         floating.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         sidePadding = dp(14);
         floating.setPadding(sidePadding, 0, sidePadding, 0);
+
+        // 渐显遮罩：位于面板之下、全屏铺满，给弹层建立层次
+        scrim = new View(activity);
+        scrim.setBackgroundColor(Color.BLACK);
+        scrim.setAlpha(0f);
+        scrim.setVisibility(View.GONE);
+        scrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        FrameLayout.LayoutParams scrimParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        // 面板容器左右各有 sidePadding，遮罩用负边距铺满整屏
+        scrimParams.leftMargin = -sidePadding;
+        scrimParams.rightMargin = -sidePadding;
+        floating.addView(scrim, scrimParams);
+        final float scrimMax = Glass.night(activity) ? Motion.SCRIM_NIGHT : Motion.SCRIM_DAY;
 
         if (glass != null) {
             GlassPreset p = Glass.preset();
@@ -145,11 +162,15 @@ public final class GlassSheet {
             }
             closing = true;
             float distance = Math.max(0f, sheet.getTranslationY()) + dp(70);
-            sheet.animate().translationY(distance).alpha(0f).setDuration(150)
+            sheet.animate().translationY(distance).alpha(0f)
+                    .setDuration(Motion.duration(activity, Motion.OUT))
+                    .setInterpolator(Motion.exit())
                     .withEndAction(dialog::dismiss).start();
             if (shadow != null) {
-                shadow.animate().translationY(distance).alpha(0f).setDuration(150).start();
+                shadow.animate().translationY(distance).alpha(0f)
+                        .setDuration(Motion.duration(activity, Motion.OUT)).start();
             }
+            Motion.scrimOut(scrim);
         };
         floating.setOnClickListener(v -> closeAnim.run());
         floating.setCallback(new SheetGesture.Callback() {
@@ -169,6 +190,12 @@ public final class GlassSheet {
                 if (shadow != null) {
                     shadow.setTranslationY(dy);
                 }
+                // 拖拽时遮罩随位移线性衰减，最低保留一点压暗
+                if (scrim.getVisibility() == View.VISIBLE) {
+                    float ratio = Math.min(1f,
+                            dy / Math.max(1f, sheet.getHeight() + dp(70)));
+                    scrim.setAlpha(Math.max(0.08f, scrimMax * (1f - ratio)));
+                }
             }
 
             @Override
@@ -177,9 +204,17 @@ public final class GlassSheet {
                     closeAnim.run();
                     return;
                 }
-                sheet.animate().translationY(0f).alpha(1f).setDuration(160).start();
+                sheet.animate().translationY(0f).alpha(1f)
+                        .setDuration(Motion.duration(activity, Motion.OUT))
+                        .setInterpolator(Motion.enter()).start();
                 if (shadow != null) {
-                    shadow.animate().translationY(0f).alpha(1f).setDuration(160).start();
+                    shadow.animate().translationY(0f).alpha(1f)
+                            .setDuration(Motion.duration(activity, Motion.OUT)).start();
+                }
+                if (scrim.getVisibility() == View.VISIBLE) {
+                    scrim.animate().alpha(scrimMax)
+                            .setDuration(Motion.duration(activity, Motion.OUT))
+                            .setInterpolator(Motion.enter()).start();
                 }
             }
         });
@@ -224,16 +259,22 @@ public final class GlassSheet {
             }
         }
         floating.setAlpha(0f);
-        sheet.setTranslationY(dp(26));
+        sheet.setTranslationY(dp(Motion.SHEET_LIFT_DP));
         if (shadow != null) {
-            shadow.setTranslationY(dp(26));
+            shadow.setTranslationY(dp(Motion.SHEET_LIFT_DP));
         }
         dialog.setOnShowListener(d -> {
-            floating.animate().alpha(1f).setDuration(120).start();
-            sheet.animate().translationY(0f).setDuration(200).start();
+            floating.animate().alpha(1f)
+                    .setDuration(Motion.duration(activity, Motion.FAST))
+                    .setInterpolator(Motion.enter()).start();
+            sheet.animate().translationY(0f)
+                    .setDuration(Motion.duration(activity, Motion.STD))
+                    .setInterpolator(Motion.enter()).start();
             if (shadow != null) {
-                shadow.animate().translationY(0f).setDuration(200).start();
+                shadow.animate().translationY(0f)
+                        .setDuration(Motion.duration(activity, Motion.STD)).start();
             }
+            Motion.scrimIn(scrim, scrimMax);
             sheet.post(() -> {
                 int maxH = (int) (activity.getResources().getDisplayMetrics().heightPixels * 0.58f);
                 if (scroll.getHeight() > maxH) {
@@ -295,6 +336,7 @@ public final class GlassSheet {
 
     public void show() {
         closing = false;
+        com.h.browser.i18n.L.localize(sheet);
         if (!dialog.isShowing()) {
             dialog.show();
         }

@@ -2,6 +2,7 @@ package com.h.browser.ui;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
@@ -11,10 +12,12 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.appcompat.widget.AppCompatImageButton;
+import androidx.appcompat.widget.SwitchCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -29,6 +32,32 @@ public final class Ui {
         void save(String value);
     }
 
+    // ---- 视觉规范 token：字号 / 圆角 / 行高 / 内边距 ----
+    /** 页面标题。 */
+    public static final float TITLE = 20f;
+    /** 分组标题。 */
+    public static final float SECTION = 13f;
+    /** 列表主标题。 */
+    public static final float ROW_TITLE = 15f;
+    /** 列表说明。 */
+    public static final float ROW_SUB = 12f;
+    /** 正文与按钮。 */
+    public static final float BODY = 14f;
+    /** 小控件圆角（dp）。 */
+    public static final int R_SM = 14;
+    /** 卡片圆角（dp）。 */
+    public static final int R_MD = 20;
+    /** 弹层与面板圆角（dp）。 */
+    public static final int R_LG = 24;
+    /** 悬浮底栏外圆角（dp）。 */
+    public static final int R_XL = 40;
+    /** 列表行最小高度（dp）。 */
+    public static final int ROW_H = 60;
+    /** 列表行左右内边距（dp）。 */
+    public static final int ROW_PAD_H = 18;
+    /** 列表行上下内边距（dp）。 */
+    public static final int ROW_PAD_V = 13;
+
     private Ui() {
     }
 
@@ -37,7 +66,37 @@ public final class Ui {
     }
 
     public static int color(Context context, int res) {
+        // 高对比度：次要文字与描边升到主文字色，弱化层级不再依赖浅色
+        if (com.h.browser.data.Prefs.highContrast()) {
+            if (res == R.color.on_surface_variant) {
+                res = R.color.on_surface;
+            } else if (res == R.color.outline_variant) {
+                res = R.color.outline;
+            }
+        }
         return ContextCompat.getColor(context, res);
+    }
+
+    /** 莫奈取色：Android 12+ 且开关开启时使用系统强调色。 */
+    public static int primary(Context context) {
+        if (Build.VERSION.SDK_INT >= 31 && com.h.browser.data.Prefs.monet()) {
+            try {
+                return context.getColor(android.R.color.system_accent1_500);
+            } catch (Throwable ignored) {
+            }
+        }
+        return color(context, R.color.primary);
+    }
+
+    /** 在 setContentView 之前调用，让 Material 组件套用系统动态色。 */
+    public static void applyMonet(Activity activity) {
+        if (Build.VERSION.SDK_INT < 31 || !com.h.browser.data.Prefs.monet()) {
+            return;
+        }
+        try {
+            com.google.android.material.color.DynamicColors.applyToActivityIfAvailable(activity);
+        } catch (Throwable ignored) {
+        }
     }
 
     public static Drawable ripple(Context context) {
@@ -101,7 +160,7 @@ public final class Ui {
         bar.addView(back, new LinearLayout.LayoutParams(dp(activity, 48), dp(activity, 48)));
         TextView text = new TextView(activity);
         text.setText(title);
-        text.setTextSize(20);
+        text.setTextSize(TITLE);
         text.setTextColor(color(activity, R.color.on_surface));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -135,7 +194,7 @@ public final class Ui {
         android.graphics.drawable.GradientDrawable bg =
                 new android.graphics.drawable.GradientDrawable();
         bg.setColor(color(context, R.color.surface_container));
-        bg.setCornerRadius(dp(context, 20));
+        bg.setCornerRadius(dp(context, R_MD));
         card.setBackground(bg);
         if (Build.VERSION.SDK_INT >= 21) {
             card.setClipToOutline(true);
@@ -153,13 +212,14 @@ public final class Ui {
     public static LinearLayout item(Context context, String title, String summary, Runnable action) {
         LinearLayout row = row(context);
         row.setBackground(ripple(context));
-        row.setPadding(dp(context, 18), dp(context, 13), dp(context, 14), dp(context, 13));
-        row.setMinimumHeight(dp(context, 58));
+        row.setPadding(dp(context, ROW_PAD_H), dp(context, ROW_PAD_V),
+                dp(context, 14), dp(context, ROW_PAD_V));
+        row.setMinimumHeight(dp(context, ROW_H));
         LinearLayout texts = column(context);
-        TextView name = text(context, title, 15, R.color.on_surface);
+        TextView name = text(context, title, ROW_TITLE, R.color.on_surface);
         texts.addView(name);
         if (summary != null) {
-            TextView sub = text(context, summary, 13, R.color.on_surface_variant);
+            TextView sub = text(context, summary, ROW_SUB, R.color.on_surface_variant);
             sub.setSingleLine(true);
             sub.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
             texts.addView(sub);
@@ -167,19 +227,101 @@ public final class Ui {
         row.addView(texts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (action != null) {
-            TextView chevron = text(context, "›", 20, R.color.on_surface_variant);
-            chevron.setPadding(dp(context, 6), 0, 0, 0);
-            row.addView(chevron);
+            ImageView chevron = new ImageView(context);
+            chevron.setImageResource(R.drawable.ic_chevron);
+            chevron.setColorFilter(color(context, R.color.on_surface_variant));
+            row.addView(chevron, new LinearLayout.LayoutParams(
+                    dp(context, 18), dp(context, 18)));
             row.setOnClickListener(v -> action.run());
         }
         return row;
     }
 
+    /** 列表行下方的细分隔线；关闭「列表分隔线」时返回 0 高度的透明线。 */
+    public static View divider(Context context) {
+        View line = new View(context);
+        if (com.h.browser.data.Prefs.listDivider()) {
+            line.setBackgroundColor(color(context, R.color.outline_variant));
+        }
+        return line;
+    }
+
+    /** 把列表行与分隔线一起放进容器，供设置页各分组使用。 */
+    public static void addRow(ViewGroup container, View row) {
+        container.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (com.h.browser.data.Prefs.listDivider()) {
+            int inset = dp(container.getContext(), ROW_PAD_H);
+            View line = divider(container.getContext());
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    Math.max(1, dp(container.getContext(), 1) / 2));
+            params.setMargins(inset, 0, inset, 0);
+            container.addView(line, params);
+        }
+    }
+
+    /** 页面淡入式启动（与二级页面统一的转场）。 */
+    public static void start(Activity activity, android.content.Intent intent) {
+        activity.startActivity(intent);
+        activity.overridePendingTransition(R.anim.h_fade_in, R.anim.h_fade_hold);
+    }
+
+    /** 关闭当前页面并播放统一退场。 */
+    public static void finish(Activity activity) {
+        activity.finish();
+        activity.overridePendingTransition(R.anim.h_fade_hold, R.anim.h_fade_out);
+    }
+
+    /** 二级页面在 onCreate 末尾调用，保证进入时也是淡入。 */
+    public static void enterTransition(Activity activity) {
+        activity.overridePendingTransition(R.anim.h_fade_in, R.anim.h_fade_hold);
+    }
+
+    /** 输入框：与表单页同一套圆角填充样式，并加一层描边，避免和弹窗底色糊在一起。 */
     public static EditText input(Context context, String hint) {
+        EditText input = field(context, hint);
+        android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable();
+        bg.setColor(color(context, R.color.surface_container));
+        bg.setCornerRadius(dp(context, R_MD));
+        bg.setStroke(Math.max(1, dp(context, 1) / 2), color(context, R.color.outline_variant));
+        input.setBackground(bg);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(context, 10);
+        input.setLayoutParams(params);
+        return input;
+    }
+
+    /** 统一开关：强调色轨道 + 同款滑块，各处列表开关共用同一套切换动画。 */
+    public static SwitchCompat toggle(Context context, boolean checked) {
+        SwitchCompat toggle = new SwitchCompat(context);
+        toggle.setChecked(checked);
+        toggle.setShowText(false);
+        int primary = primary(context);
+        toggle.setThumbTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, new int[]{}},
+                new int[]{primary, color(context, R.color.on_surface_variant)}));
+        toggle.setTrackTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, new int[]{}},
+                new int[]{(primary & 0x00FFFFFF) | 0x59000000,
+                        color(context, R.color.surface_container)}));
+        return toggle;
+    }
+
+    /** 圆角输入框：与设置页搜索框同一视觉规范，用于各二级表单页面。 */
+    public static EditText field(Context context, String hint) {
         EditText input = new EditText(context);
         input.setHint(hint);
-        input.setTextSize(16);
-        input.setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10));
+        input.setTextSize(BODY);
+        input.setTextColor(color(context, R.color.on_surface));
+        input.setHintTextColor(color(context, R.color.on_surface_variant));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(color(context, R.color.surface_container));
+        bg.setCornerRadius(dp(context, R_MD));
+        input.setBackground(bg);
+        input.setPadding(dp(context, 16), dp(context, 12), dp(context, 16), dp(context, 12));
         return input;
     }
 

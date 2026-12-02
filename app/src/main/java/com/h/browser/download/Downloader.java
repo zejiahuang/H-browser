@@ -3,7 +3,9 @@ package com.h.browser.download;
 import android.app.DownloadManager;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Environment;
 import android.widget.Toast;
 
@@ -77,5 +79,68 @@ public final class Downloader {
             }
         }
         return result;
+    }
+
+    public static boolean pause(Context context, long id) {
+        if (Build.VERSION.SDK_INT < 24) {
+            return false;
+        }
+        try {
+            DownloadManager manager = (DownloadManager) context.getSystemService(
+                    Context.DOWNLOAD_SERVICE);
+            if (manager == null) {
+                return false;
+            }
+            DownloadManager.class.getMethod("pauseDownload", long.class).invoke(manager, id);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean resume(Context context, long id) {
+        if (Build.VERSION.SDK_INT < 24) {
+            return false;
+        }
+        try {
+            DownloadManager manager = (DownloadManager) context.getSystemService(
+                    Context.DOWNLOAD_SERVICE);
+            if (manager == null) {
+                return false;
+            }
+            DownloadManager.class.getMethod("resumeDownload", long.class).invoke(manager, id);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static long retry(Context context, long id) {
+        DownloadManager manager = (DownloadManager) context.getSystemService(
+                Context.DOWNLOAD_SERVICE);
+        if (manager == null) {
+            return -1;
+        }
+        Cursor cursor = null;
+        try {
+            cursor = manager.query(new DownloadManager.Query().setFilterById(id));
+            if (cursor == null || !cursor.moveToFirst()) {
+                return -1;
+            }
+            String url = cursor.getString(cursor.getColumnIndexOrThrow(
+                    DownloadManager.COLUMN_URI));
+            String title = cursor.getString(cursor.getColumnIndexOrThrow(
+                    DownloadManager.COLUMN_TITLE));
+            String mime = cursor.getString(cursor.getColumnIndexOrThrow(
+                    DownloadManager.COLUMN_MEDIA_TYPE));
+            String disposition = "attachment; filename=\"" + title + "\"";
+            return enqueue(context, url, null, disposition, mime);
+        } catch (Throwable ignored) {
+            return -1;
+        } finally {
+            if (cursor != null) {
+                cursor.close();
+            }
+        }
     }
 }

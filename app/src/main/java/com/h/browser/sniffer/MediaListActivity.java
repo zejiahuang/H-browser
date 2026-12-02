@@ -17,25 +17,32 @@ import com.h.browser.R;
 import com.h.browser.core.BrowserActivity;
 import com.h.browser.download.Downloader;
 import com.h.browser.ui.Ui;
+import com.h.browser.ui.UndoBar;
 
 import java.util.List;
 
 public class MediaListActivity extends AppCompatActivity {
 
+    private static final int FILTER_ALL = 0;
+    private static final int FILTER_VIDEO = 1;
+    private static final int FILTER_AUDIO = 2;
+
     private LinearLayout content;
+    private int filter = FILTER_ALL;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         LinearLayout root = Ui.screen(this);
-        root.addView(Ui.topBar(this, "媒体嗅探"));
+        root.addView(Ui.topBar(this, "资源嗅探"));
         ScrollView scroll = new ScrollView(this);
         content = Ui.column(this);
-        content.setPadding(0, 0, 0, Ui.dp(this, 24));
+        content.setPadding(0, 0, 0, Ui.dp(this, 32));
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         fill();
+        Ui.enterTransition(this);
     }
 
     @Override
@@ -46,15 +53,66 @@ public class MediaListActivity extends AppCompatActivity {
 
     private void fill() {
         content.removeAllViews();
-        List<String> urls = MediaSniffer.list();
-        content.addView(Ui.item(this, "清空列表", urls.size() + " 个媒体地址", () -> {
-            MediaSniffer.clear();
-            fill();
-        }));
+        List<String> all = MediaSniffer.list();
+        content.addView(Ui.section(this, "筛选"));
+        LinearLayout filters = Ui.row(this);
+        filters.setPadding(Ui.dp(this, 26), 0, Ui.dp(this, 26), Ui.dp(this, 8));
+        String[] labels = {"全部", "视频", "音频"};
+        for (int i = 0; i < labels.length; i++) {
+            final int value = i;
+            TextView chip = Ui.text(this, labels[i], 14,
+                    i == filter ? R.color.primary : R.color.on_surface_variant);
+            chip.setGravity(android.view.Gravity.CENTER);
+            chip.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
+            chip.setBackground(Ui.ripple(this));
+            chip.setOnClickListener(v -> {
+                filter = value;
+                fill();
+            });
+            filters.addView(chip, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        content.addView(filters);
+        List<String> urls = new java.util.ArrayList<>();
+        for (String url : all) {
+            if (filter == FILTER_ALL
+                    || (filter == FILTER_VIDEO && !isAudio(url))
+                    || (filter == FILTER_AUDIO && isAudio(url))) {
+                urls.add(url);
+            }
+        }
+        // 没有地址时这两行点了也没有意义，置灰并去掉箭头，避免出现「可点但无反馈」的假入口
+        LinearLayout copyRow = Ui.item(this, "复制全部",
+                urls.size() + " / " + all.size() + " 个媒体地址",
+                urls.isEmpty() ? null : () -> copyAll(urls));
+        content.addView(Ui.section(this, "操作"));
+        Ui.addRow(content, copyRow);
+        LinearLayout clearRow = Ui.item(this, "清空列表", all.size() + " 个媒体地址",
+                all.isEmpty() ? null : () -> {
+                    final List<String> before = new java.util.ArrayList<>(all);
+                    MediaSniffer.clear();
+                    fill();
+                    UndoBar.show(this, "已清空媒体列表", "撤销", () -> {
+                        for (String url : before) {
+                            MediaSniffer.add(url);
+                        }
+                        fill();
+                    });
+                });
+        Ui.addRow(content, clearRow);
         if (urls.isEmpty()) {
-            TextView empty = Ui.text(this, "当前页面没有发现音视频。播放网页中的媒体后，地址会出现在这里。",
-                    14, R.color.on_surface_variant);
-            empty.setPadding(Ui.dp(this, 16), Ui.dp(this, 24), Ui.dp(this, 16), 0);
+            copyRow.setAlpha(0.45f);
+        }
+        if (all.isEmpty()) {
+            clearRow.setAlpha(0.45f);
+        }
+        content.addView(Ui.section(this, "结果"));
+        if (urls.isEmpty()) {
+            TextView empty = Ui.text(this, all.isEmpty()
+                            ? "当前页面没有发现音视频。播放网页中的媒体后，地址会出现在这里。"
+                            : "当前筛选下没有媒体，切换到「全部」看看。",
+                    Ui.ROW_SUB, R.color.on_surface_variant);
+            empty.setPadding(Ui.dp(this, 26), 0, Ui.dp(this, 26), Ui.dp(this, 8));
             content.addView(empty);
             return;
         }
@@ -74,7 +132,7 @@ public class MediaListActivity extends AppCompatActivity {
             item.setOnLongClickListener(v -> {
                 String[] actions = {"下载", "在浏览器播放", "播放（系统）", "复制链接"};
                 new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                        .setTitle(label)
+                        .setTitle(isHls(url) ? label + "（HLS 建议用系统播放器）" : label)
                         .setItems(actions, (dialog, which) -> {
                             if (which == 0) {
                                 Downloader.enqueue(this, url, null, null, null);
@@ -97,6 +155,41 @@ public class MediaListActivity extends AppCompatActivity {
             });
             content.addView(item);
         }
+    }
+
+    private void copyAll(List<String> urls) {
+        if (urls.isEmpty()) {
+            Toast.makeText(this, "没有可复制的地址", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String url : urls) {
+            if (sb.length() > 0) {
+                sb.append('\n');
+            }
+            sb.append(url);
+        }
+        ClipboardManager manager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (manager != null) {
+            manager.setPrimaryClip(ClipData.newPlainText("media", sb.toString()));
+            Toast.makeText(this, "已复制 " + urls.size() + " 个地址", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private static boolean isHls(String url) {
+        String path = url == null ? "" : url.toLowerCase(java.util.Locale.US);
+        return path.contains(".m3u8");
+    }
+
+    private static boolean isAudio(String url) {
+        String path = url == null ? "" : url.toLowerCase(java.util.Locale.US);
+        int question = path.indexOf('?');
+        if (question >= 0) {
+            path = path.substring(0, question);
+        }
+        return path.endsWith(".mp3") || path.endsWith(".m4a") || path.endsWith(".aac")
+                || path.endsWith(".ogg") || path.endsWith(".oga") || path.endsWith(".opus")
+                || path.endsWith(".flac") || path.endsWith(".wav");
     }
 
     private void play(String url) {

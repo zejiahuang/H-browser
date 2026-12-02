@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 二级页面统一淡入：与主题底色交叉，避免硬切 -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="160"
+    android:fromAlpha="0"
+    android:toAlpha="1"
+    android:interpolator="@android:interpolator/decelerate_cubic" />
