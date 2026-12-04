@@ -84,16 +84,6 @@ final class TabPanel {
         LinearLayout list = sheet.content();
         list.setPadding(dp(context, 8), dp(context, 10), dp(context, 8), dp(context, 8));
 
-        TextView title = new TextView(context);
-        title.setText("标签页 · " + entries.size());
-        title.setTextSize(18);
-        title.setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 12));
-        title.setTextColor(Ui.color(context, R.color.on_surface));
-        list.addView(title);
-
-        list.addView(actionRow(context, R.drawable.ic_add, "新建标签",
-                v -> callbacks.onNewTab()));
-
         if (closed != null && !closed.isEmpty()) {
             final LinearLayout box = new LinearLayout(context);
             box.setOrientation(LinearLayout.VERTICAL);
@@ -141,6 +131,9 @@ final class TabPanel {
             }
         }
 
+        // Via：新建标签是列表末尾居中的「+」行
+        list.addView(addRow(context, callbacks));
+
         sheet.setPaneTitle("标签页");
         sheet.show();
     }
@@ -149,13 +142,17 @@ final class TabPanel {
         SwipeRow row = new SwipeRow(context, dp(context, 88));
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(context, 56));
-        row.setPadding(dp(context, 12), dp(context, 4), dp(context, 4), dp(context, 4));
+        row.setMinimumHeight(dp(context, 64));
+        row.setPadding(dp(context, 16), 0, dp(context, 4), 0);
         row.setBackground(selectable(context));
+
+        row.addView(leadingIcon(context, entry),
+                new LinearLayout.LayoutParams(dp(context, 24), dp(context, 24)));
 
         TextView text = new TextView(context);
         text.setText(label(entry));
         text.setTextSize(15);
+        text.setPadding(dp(context, 12), 0, 0, 0);
         text.setSingleLine(true);
         text.setEllipsize(TextUtils.TruncateAt.END);
         text.setTextColor(Ui.color(context, entry.current
@@ -174,6 +171,36 @@ final class TabPanel {
         });
         row.setSwipeAction(() -> callbacks.onClose(entry.index));
         return row;
+    }
+
+    /** Via 标签列表末尾的新建行：只有一个居中的「+」。 */
+    private static View addRow(Context context, Callbacks callbacks) {
+        LinearLayout row = Ui.row(context);
+        row.setMinimumHeight(dp(context, 64));
+        row.setGravity(Gravity.CENTER);
+        row.setBackground(selectable(context));
+        ImageView plus = new ImageView(context);
+        plus.setImageResource(R.drawable.ic_add);
+        plus.setColorFilter(Ui.color(context, R.color.on_surface_variant));
+        plus.setContentDescription("新建标签");
+        row.addView(plus, new LinearLayout.LayoutParams(dp(context, 22), dp(context, 22)));
+        row.setOnClickListener(v -> callbacks.onNewTab());
+        return row;
+    }
+
+    /** 标签行左侧的圆形首字母图标。 */
+    private static View leadingIcon(Context context, Entry entry) {
+        TextView letter = new TextView(context);
+        letter.setText(initial(entry));
+        letter.setTextSize(11);
+        letter.setGravity(Gravity.CENTER);
+        letter.setTextColor(Ui.color(context, entry.current
+                ? R.color.primary : R.color.on_surface_variant));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(entry.current ? 0x1F00A7B5 : 0x14808080);
+        letter.setBackground(bg);
+        return letter;
     }
 
     private static View gridCell(Context context, Entry entry, Callbacks callbacks) {

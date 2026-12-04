@@ -1690,6 +1690,10 @@ public class SettingsActivity extends AppCompatActivity {
         content.addView(head, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        flat("检查更新", "当前版本 " + version(), null,
+                () -> com.h.browser.update.Updater.check(this, true));
+        switchFlat("自动检查更新", "启动时每天检查一次，有新版会弹窗提示",
+                Prefs.updateAuto(), Prefs::setUpdateAuto);
         flat("意见反馈", "GitHub Issue 或邮件", null, this::feedback);
         flat("重新查看新手引导", "默认浏览器、搜索引擎与外观", null,
                 () -> startActivity(new Intent(this, WelcomeActivity.class)));

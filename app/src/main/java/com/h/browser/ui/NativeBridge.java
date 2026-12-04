@@ -256,6 +256,24 @@ public class NativeBridge {
         activity.runOnUiThread(activity::openDownloads);
     }
 
+    /** 内页「离线页面」列表：按文件名打开保存在本地的离线网页。 */
+    @JavascriptInterface
+    public void openOffline(final String name) {
+        if (!trusted()) {
+            return;
+        }
+        activity.runOnUiThread(() -> activity.openOffline(name));
+    }
+
+    /** 内页「离线页面」编辑态：删除一个保存的离线网页。 */
+    @JavascriptInterface
+    public void deleteOffline(final String name) {
+        if (!trusted()) {
+            return;
+        }
+        activity.runOnUiThread(() -> activity.deleteOffline(name));
+    }
+
     @JavascriptInterface
     public void openVault() {
         if (!trusted()) {
@@ -294,6 +312,33 @@ public class NativeBridge {
             return;
         }
         activity.runOnUiThread(activity::reloadInternal);
+    }
+
+    /** 内页顶栏返回：退浏览器历史，没有历史时回主页。 */
+    @JavascriptInterface
+    public void back() {
+        if (!trusted()) {
+            return;
+        }
+        activity.runOnUiThread(activity::internalBack);
+    }
+
+    /** 内页「复制网址」。 */
+    @JavascriptInterface
+    public void copy(final String text) {
+        if (!trusted()) {
+            return;
+        }
+        activity.runOnUiThread(() -> activity.copyText(text));
+    }
+
+    /** 内页长按的轻触感。 */
+    @JavascriptInterface
+    public void haptic() {
+        if (!trusted()) {
+            return;
+        }
+        activity.runOnUiThread(() -> Haptics.tap(activity.getWindow().getDecorView()));
     }
 
     /** 主页：打开浏览器菜单 / 标签页。 */

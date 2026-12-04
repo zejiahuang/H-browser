@@ -158,25 +158,25 @@ public class ThemeEditorActivity extends AppCompatActivity {
 
     private LinearLayout buildTabs() {
         LinearLayout row = Ui.row(this);
-        row.setPadding(Ui.dp(this, 26), 0, Ui.dp(this, 26), Ui.dp(this, 6));
+        row.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 6));
         cssTab = tabView("CSS");
         jsTab = tabView("JS");
         cssTab.setOnClickListener(v -> switchMode(0));
         jsTab.setOnClickListener(v -> switchMode(1));
-        row.addView(cssTab, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams jsParams = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        jsParams.setMarginStart(Ui.dp(this, 8));
+        row.addView(cssTab, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams jsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        jsParams.leftMargin = Ui.dp(this, 2);
         row.addView(jsTab, jsParams);
         applyTabStyle();
         return row;
     }
 
     private TextView tabView(String label) {
-        TextView view = Ui.text(this, label, 14, R.color.on_surface_variant);
+        TextView view = Ui.text(this, label, 16, R.color.on_surface_variant);
         view.setGravity(Gravity.CENTER);
-        view.setPadding(0, Ui.dp(this, 9), 0, Ui.dp(this, 9));
+        view.setPadding(Ui.dp(this, 9), Ui.dp(this, 8), Ui.dp(this, 9), Ui.dp(this, 8));
         view.setBackground(Ui.ripple(this));
         return view;
     }
@@ -190,12 +190,8 @@ public class ThemeEditorActivity extends AppCompatActivity {
     }
 
     private void styleTab(TextView view, boolean selected) {
-        view.setTextColor(selected ? Ui.color(this, R.color.primary)
-                : Ui.color(this, R.color.on_surface_variant));
-        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setColor(selected ? Ui.color(this, R.color.surface_container) : 0x00000000);
-        bg.setCornerRadius(Ui.dp(this, 16));
-        view.setBackground(bg);
+        view.setTextColor(Ui.color(this, selected
+                ? R.color.on_surface : R.color.on_surface_variant));
     }
 
     private void switchMode(int next) {

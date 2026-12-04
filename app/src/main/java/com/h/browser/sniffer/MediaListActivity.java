@@ -54,16 +54,17 @@ public class MediaListActivity extends AppCompatActivity {
     private void fill() {
         content.removeAllViews();
         List<String> all = MediaSniffer.list();
-        content.addView(Ui.section(this, "筛选"));
+        content.addView(Ui.sectionMuted(this, "筛选"));
         LinearLayout filters = Ui.row(this);
-        filters.setPadding(Ui.dp(this, 26), 0, Ui.dp(this, 26), Ui.dp(this, 8));
+        filters.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 6));
         String[] labels = {"全部", "视频", "音频"};
         for (int i = 0; i < labels.length; i++) {
             final int value = i;
-            TextView chip = Ui.text(this, labels[i], 14,
-                    i == filter ? R.color.primary : R.color.on_surface_variant);
+            // 与 Via 顶栏页签同款：当前项黑色、其余灰色，只有按下时才有底色
+            TextView chip = Ui.text(this, labels[i], 16,
+                    i == filter ? R.color.on_surface : R.color.on_surface_variant);
             chip.setGravity(android.view.Gravity.CENTER);
-            chip.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
+            chip.setPadding(Ui.dp(this, 9), Ui.dp(this, 8), Ui.dp(this, 9), Ui.dp(this, 8));
             chip.setBackground(Ui.ripple(this));
             chip.setOnClickListener(v -> {
                 filter = value;
@@ -85,7 +86,7 @@ public class MediaListActivity extends AppCompatActivity {
         LinearLayout copyRow = Ui.item(this, "复制全部",
                 urls.size() + " / " + all.size() + " 个媒体地址",
                 urls.isEmpty() ? null : () -> copyAll(urls));
-        content.addView(Ui.section(this, "操作"));
+        content.addView(Ui.sectionMuted(this, "操作"));
         Ui.addRow(content, copyRow);
         LinearLayout clearRow = Ui.item(this, "清空列表", all.size() + " 个媒体地址",
                 all.isEmpty() ? null : () -> {
@@ -106,13 +107,14 @@ public class MediaListActivity extends AppCompatActivity {
         if (all.isEmpty()) {
             clearRow.setAlpha(0.45f);
         }
-        content.addView(Ui.section(this, "结果"));
+        content.addView(Ui.sectionMuted(this, "结果"));
         if (urls.isEmpty()) {
             TextView empty = Ui.text(this, all.isEmpty()
                             ? "当前页面没有发现音视频。播放网页中的媒体后，地址会出现在这里。"
                             : "当前筛选下没有媒体，切换到「全部」看看。",
                     Ui.ROW_SUB, R.color.on_surface_variant);
-            empty.setPadding(Ui.dp(this, 26), 0, Ui.dp(this, 26), Ui.dp(this, 8));
+            empty.setGravity(android.view.Gravity.CENTER);
+            empty.setPadding(Ui.dp(this, 32), Ui.dp(this, 64), Ui.dp(this, 32), Ui.dp(this, 8));
             content.addView(empty);
             return;
         }

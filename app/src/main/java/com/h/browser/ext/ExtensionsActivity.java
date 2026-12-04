@@ -45,14 +45,11 @@ public class ExtensionsActivity extends AppCompatActivity {
 
     private void fill() {
         content.removeAllViews();
-        content.addView(Ui.section(this, "已安装"));
+        content.addView(Ui.sectionMuted(this, "已安装"));
         List<Extension> extensions = ExtensionManager.list(this);
         if (extensions.isEmpty()) {
-            TextView empty = Ui.text(this,
-                    "还没有扩展。扩展是可选的页面增强包，支持 content scripts 与 popup。",
-                    Ui.ROW_SUB, R.color.on_surface_variant);
-            empty.setPadding(Ui.dp(this, 26), Ui.dp(this, 10), Ui.dp(this, 26), Ui.dp(this, 8));
-            content.addView(empty);
+            content.addView(Ui.empty(this,
+                    "还没有扩展。扩展是可选的页面增强包，支持 content scripts 与 popup。"));
         } else {
             for (Extension ext : extensions) {
                 String summary = "v" + (ext.version.isEmpty() ? "?" : ext.version)
@@ -61,7 +58,7 @@ public class ExtensionsActivity extends AppCompatActivity {
                 Ui.addRow(content, Ui.item(this, ext.name, summary, () -> actions(ext)));
             }
         }
-        content.addView(Ui.section(this, "安装"));
+        content.addView(Ui.sectionMuted(this, "安装"));
         Ui.addRow(content, Ui.item(this, "安装扩展（.zip）",
                 "选择包含 manifest.json 的扩展压缩包", this::pickZip));
     }

@@ -472,7 +472,8 @@ public class BrowserActivity extends AppCompatActivity {
         themeGeneration = ThemeStore.generation();
         buildUi();
         com.h.browser.i18n.L.localize(root);
-        if (Prefs.firstRun()) {
+        boolean freshInstall = Prefs.firstRun();
+        if (freshInstall) {
             Prefs.setFirstRun(false);
             startActivityForResult(new Intent(this, WelcomeActivity.class), REQ_WELCOME);
         }
@@ -497,6 +498,14 @@ public class BrowserActivity extends AppCompatActivity {
                     newTab(Prefs.homepage(), Prefs.incognitoDefault());
                 }
             });
+        }
+        if (!freshInstall) {
+            // 启动后静默检查更新，有新版本才弹窗
+            root.postDelayed(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    com.h.browser.update.Updater.autoCheck(this);
+                }
+            }, 2500);
         }
     }
 
@@ -552,7 +561,7 @@ public class BrowserActivity extends AppCompatActivity {
                                     break;
                                 }
                             }
-                            if (ime && editingAddress) {
+                            if (ime && (editingAddress || isFindVisible())) {
                                 imeAnimating = true;
                                 int imeBottom = insets.getInsets(
                                         WindowInsetsCompat.Type.ime()).bottom;
@@ -735,8 +744,13 @@ public class BrowserActivity extends AppCompatActivity {
         titleView.setOnLongClickListener(addressLongClick);
 
         findBar = buildFindBar();
-        column.addView(findBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // Via 的页内查找是浮在底栏上方的圆角卡片，不再占用页面顶部
+        FrameLayout.LayoutParams findParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM);
+        findParams.setMargins(dp(12), 0, dp(12), dp(88));
+        stage.addView(findBar, findParams);
+        findBar.setVisibility(View.GONE);
 
         webContainer = new FrameLayout(this);
         refreshLayout = new SwipeRefreshLayout(this);
@@ -818,6 +832,16 @@ public class BrowserActivity extends AppCompatActivity {
                 G2Path.applyOutline(v, dp(Glass.outerRadius()), Glass.curve() / 100f);
             }
             syncBarShadow(v);
+            // 查找卡片始终贴在底栏上方，底栏高度变化（地址栏置顶/隐藏）时同步
+            if (findBar != null && findBar.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) findBar.getLayoutParams();
+                int margin = v.getHeight()
+                        + (Glass.floatingToolbar() ? dp(Glass.toolbarMargin()) : 0) + dp(12);
+                if (lp.bottomMargin != margin) {
+                    lp.bottomMargin = margin;
+                    findBar.setLayoutParams(lp);
+                }
+            }
         });
         buildToolbar();
         applyToolbarStyle();
@@ -1044,16 +1068,18 @@ public class BrowserActivity extends AppCompatActivity {
             return;
         }
         boolean home = tab != null && isHomeTab(tab);
+        // 内页（书签/历史/关于等）由页面自带顶栏承担返回与操作，不再叠一层地址栏与工具栏
+        boolean inner = tab != null && !home && UrlUtils.isInternal(tab.url) && !isDataPage(tab.url);
         // 地址栏置顶时不再使用主页三段悬浮栏，避免顶部/底部双栏
         boolean split = home && !editingAddress && !fullscreen && !Prefs.addressTop()
                 && homeBar != null && Glass.floatingToolbar();
-        int mode = fullscreen ? 2 : (split ? 1 : 0);
+        int mode = fullscreen ? 2 : (split ? 1 : (inner ? 3 : 0));
         if ((split || fullscreen) && barHidden) {
             barHidden = false;
             updateBottomBarLift();
         }
         boolean showHomeBar = split;
-        boolean showBottomBar = !split && !fullscreen;
+        boolean showBottomBar = !split && !fullscreen && !inner;
         boolean showShadow = showBottomBar && Glass.enabled() && Glass.floatingToolbar();
         if (split) {
             updateTabCount();
@@ -1358,8 +1384,9 @@ public class BrowserActivity extends AppCompatActivity {
         float hiddenOffset = bottomBar.getHeight() > 0
                 ? bottomBar.getHeight() + dp(Glass.toolbarMargin()) + dp(12)
                 : dp(120);
-        float target = editingAddress ? -imeLift : (barHidden ? hiddenOffset : 0f);
-        List<View> views = new ArrayList<>(4);
+        float target = editingAddress || isFindVisible()
+                ? -imeLift : (barHidden ? hiddenOffset : 0f);
+        List<View> views = new ArrayList<>(5);
         if (homeBar != null) {
             views.add(homeBar);
         }
@@ -1371,6 +1398,9 @@ public class BrowserActivity extends AppCompatActivity {
         }
         if (bottomStrip != null) {
             views.add(bottomStrip);
+        }
+        if (findBar != null && findBar.getVisibility() == View.VISIBLE) {
+            views.add(findBar);
         }
         boolean changed = false;
         for (View view : views) {
@@ -1589,8 +1619,7 @@ public class BrowserActivity extends AppCompatActivity {
 
         TextView title = new TextView(this);
         title.setText("无法打开这个页面");
-        title.setTextSize(24);
-        title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+        title.setTextSize(20);
         title.setTextColor(Glass.night(this) ? 0xFFDEE4E4 : 0xFF171D1E);
         box.addView(title, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1628,14 +1657,9 @@ public class BrowserActivity extends AppCompatActivity {
         TextView retry = new TextView(this);
         retry.setText("重试");
         retry.setTextSize(15);
-        retry.setTypeface(retry.getTypeface(), android.graphics.Typeface.BOLD);
-        retry.setTextColor(0xFF00363B);
+        retry.setTextColor(com.h.browser.ui.Ui.primary(this));
         retry.setGravity(Gravity.CENTER);
-        android.graphics.drawable.GradientDrawable retryBg =
-                new android.graphics.drawable.GradientDrawable();
-        retryBg.setColor(color(R.color.primary));
-        retryBg.setCornerRadius(dp(20));
-        retry.setBackground(retryBg);
+        retry.setBackground(com.h.browser.ui.Ui.ripple(this));
         retry.setPadding(dp(26), dp(12), dp(26), dp(12));
         retry.setOnClickListener(v -> retryError());
         retryButton = retry;
@@ -1645,14 +1669,9 @@ public class BrowserActivity extends AppCompatActivity {
         httpFallbackView = new TextView(this);
         httpFallbackView.setText("继续访问 HTTP 地址");
         httpFallbackView.setTextSize(15);
-        httpFallbackView.setTextColor(Glass.night(this) ? 0xFFDEE4E4 : 0xFF171D1E);
+        httpFallbackView.setTextColor(com.h.browser.ui.Ui.primary(this));
         httpFallbackView.setGravity(Gravity.CENTER);
-        android.graphics.drawable.GradientDrawable fallbackBg =
-                new android.graphics.drawable.GradientDrawable();
-        fallbackBg.setColor(0x00000000);
-        fallbackBg.setCornerRadius(dp(20));
-        fallbackBg.setStroke(dp(1), Glass.night(this) ? 0x66FFFFFF : 0x33000000);
-        httpFallbackView.setBackground(fallbackBg);
+        httpFallbackView.setBackground(com.h.browser.ui.Ui.ripple(this));
         httpFallbackView.setPadding(dp(26), dp(12), dp(26), dp(12));
         httpFallbackView.setVisibility(View.GONE);
         httpFallbackView.setOnClickListener(v -> fallbackToHttp());
@@ -2437,15 +2456,20 @@ public class BrowserActivity extends AppCompatActivity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(color(R.color.surface_container));
-        bar.setPadding(dp(12), dp(4), dp(4), dp(4));
+        // Via：圆角卡片 + 无边框输入 + 上/下/关闭三枚细线图标
+        GradientDrawable findBg = new GradientDrawable();
+        findBg.setColor(color(R.color.surface_container));
+        findBg.setCornerRadius(dp(26));
+        bar.setBackground(findBg);
+        bar.setPadding(dp(16), dp(2), dp(6), dp(2));
+        bar.setElevation(dp(8));
         bar.setVisibility(View.GONE);
         findInput = new EditText(this);
         findInput.setHint("页内查找");
         findInput.setTextSize(15);
         findInput.setSingleLine(true);
         findInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        findInput.setBackground(null);
+        findInput.setBackgroundResource(R.drawable.bg_find_input);
         findInput.setTextColor(color(R.color.on_surface));
         findInput.setHintTextColor(color(R.color.on_surface_variant));
         bar.addView(findInput, new LinearLayout.LayoutParams(0,
@@ -2453,10 +2477,11 @@ public class BrowserActivity extends AppCompatActivity {
         findCount = new TextView(this);
         findCount.setTextSize(12);
         findCount.setTextColor(color(R.color.on_surface_variant));
+        findCount.setPadding(dp(6), 0, dp(4), 0);
         bar.addView(findCount);
-        bar.addView(toolButton(R.drawable.ic_back, "上一处", v -> findStep(false)),
+        bar.addView(toolButton(R.drawable.ic_chevron_up, "上一处", v -> findStep(false)),
                 new LinearLayout.LayoutParams(dp(40), dp(40)));
-        bar.addView(toolButton(R.drawable.ic_forward, "下一处", v -> findStep(true)),
+        bar.addView(toolButton(R.drawable.ic_chevron_down, "下一处", v -> findStep(true)),
                 new LinearLayout.LayoutParams(dp(40), dp(40)));
         bar.addView(toolButton(R.drawable.ic_close, "关闭查找", v -> hideFindBar()),
                 new LinearLayout.LayoutParams(dp(40), dp(40)));
@@ -4776,7 +4801,7 @@ public class BrowserActivity extends AppCompatActivity {
                 task = this::sharePage;
                 break;
             case "add_bookmark":
-                task = this::toggleBookmark;
+                task = this::showAddBookmarkDialog;
                 break;
             case "desktop":
                 task = this::uaDialog;
@@ -4794,7 +4819,7 @@ public class BrowserActivity extends AppCompatActivity {
                 task = this::saveOffline;
                 break;
             case "offline":
-                task = this::showOfflinePages;
+                task = () -> openUrl("v://saved", false);
                 break;
             case "translate":
                 task = this::translateSelection;
@@ -4930,9 +4955,11 @@ public class BrowserActivity extends AppCompatActivity {
     private View menuCell(final android.app.Dialog dialog, final MenuAction action) {
         LinearLayout cell = new LinearLayout(this);
         cell.setOrientation(LinearLayout.VERTICAL);
-        cell.setGravity(Gravity.CENTER_HORIZONTAL);
+        // Via 菜单：5 列 × 2 行，单格约 104dp 高，图标与文字整体居中
+        cell.setGravity(Gravity.CENTER);
+        cell.setMinimumHeight(dp(104));
         cell.setBackground(selectableBackground());
-        cell.setPadding(dp(2), dp(10), dp(2), dp(8));
+        cell.setPadding(dp(2), dp(10), dp(2), dp(10));
         ImageView image = new androidx.appcompat.widget.AppCompatImageView(this);
         image.setImageResource(action.icon);
         image.setColorFilter(color(R.color.on_surface));
@@ -4942,13 +4969,13 @@ public class BrowserActivity extends AppCompatActivity {
         label.setTextSize(12);
         boolean highlight = "night".equals(action.id) && isNightActive();
         label.setTextColor(highlight ? com.h.browser.ui.Ui.primary(this)
-                : color(R.color.on_surface));
+                : color(R.color.on_surface_variant));
         label.setGravity(Gravity.CENTER);
         label.setSingleLine(true);
         label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        labelParams.topMargin = dp(8);
+        labelParams.topMargin = dp(10);
         cell.addView(label, labelParams);
         if (!action.enabled) {
             cell.setAlpha(0.38f);
@@ -4995,31 +5022,31 @@ public class BrowserActivity extends AppCompatActivity {
                 });
     }
 
-    private void showOfflinePages() {
-        File dir = new File(getFilesDir(), "offline");
-        final File[] files = dir.listFiles();
-        if (files == null || files.length == 0) {
-            toast("还没有离线页面");
+    /** 内页「离线页面」列表点击后按文件名打开，只接受保存目录下的纯文件名。 */
+    public void openOffline(String name) {
+        if (name == null || name.isEmpty() || name.contains("/") || name.contains("\\")
+                || name.contains("..")) {
             return;
         }
-        String[] labels = new String[files.length];
-        for (int i = 0; i < files.length; i++) {
-            String name = files[i].getName().replaceAll("\\.html?$", "")
-                    .replaceAll("-\\d{10,}$", "");
-            labels[i] = name;
+        File file = new File(new File(getFilesDir(), "offline"), name);
+        if (file.isFile()) {
+            openOfflineFile(file);
         }
-        final GlassSheet sheet = newSheet();
-        LinearLayout list = listOf(sheet);
-        sheetTitle(list, "离线页面", null);
-        for (int i = 0; i < files.length; i++) {
-            final File file = files[i];
-            sheetRow(list, sheet, labels[i], color(R.color.on_surface), () -> openOffline(file));
-        }
-        sheet.show();
     }
 
-    private void openOffline(File file) {
-        try {
+    /** 内页「离线页面」编辑态删除：只删保存目录下的单个文件。 */
+    public void deleteOffline(String name) {
+        if (name == null || name.isEmpty() || name.contains("/") || name.contains("\\")
+                || name.contains("..")) {
+            return;
+        }
+        File file = new File(new File(getFilesDir(), "offline"), name);
+        if (file.isFile() && file.delete()) {
+            toast("已删除离线页面");
+        }
+    }
+
+    private void openOfflineFile(File file) {        try {
             InputStream in = new java.io.FileInputStream(file);
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buffer = new byte[8192];
@@ -6313,7 +6340,12 @@ public class BrowserActivity extends AppCompatActivity {
 
     private void showFindBar() {
         findBar.setVisibility(View.VISIBLE);
+        findBar.setAlpha(0f);
+        findBar.animate().alpha(1f)
+                .setDuration(Motion.duration(this, Motion.FAST))
+                .setInterpolator(Motion.enter()).start();
         setToolActive(findButton, true);
+        updateBottomBarLift();
         findInput.requestFocus();
         String selected = "";
         WebView web = currentWeb();
@@ -6325,9 +6357,14 @@ public class BrowserActivity extends AppCompatActivity {
         }
     }
 
+    private boolean isFindVisible() {
+        return findBar != null && findBar.getVisibility() == View.VISIBLE;
+    }
+
     private void hideFindBar() {
         findBar.setVisibility(View.GONE);
         setToolActive(findButton, false);
+        updateBottomBarLift();
         findInput.setText("");
         findCount.setText("");
         WebView web = currentWeb();
@@ -6390,6 +6427,24 @@ public class BrowserActivity extends AppCompatActivity {
         }
     }
 
+    /** 内页顶栏复制网址（NativeBridge 入口）。 */
+    public void copyText(String text) {
+        copy(text);
+    }
+
+    /** 内页顶栏返回：优先退浏览器历史，没有历史时回到主页。 */
+    public void internalBack() {
+        Tab tab = currentTab();
+        if (tab == null || tab.web == null) {
+            return;
+        }
+        if (tab.web.canGoBack()) {
+            tab.web.goBack();
+        } else {
+            loadUrl(tab, "v://home");
+        }
+    }
+
     private void share(String text) {
         Intent intent = new Intent(Intent.ACTION_SEND);
         intent.setType("text/plain");
@@ -6407,21 +6462,240 @@ public class BrowserActivity extends AppCompatActivity {
         }
     }
 
-    private void toggleBookmark() {
-        Tab tab = currentTab();
+    /**
+     * 「添加书签」对话框：与 Via 一致的白卡、下划线输入行、分组行、复选行与右下文本按钮。
+     * 已收藏的网址进入时预填原标题与分组，确定后覆盖原记录。
+     */
+    private void showAddBookmarkDialog() {
+        final Tab tab = currentTab();
         if (tab == null || UrlUtils.isInternal(tab.url)) {
             toast("内部页面不能收藏");
             return;
         }
-        if (Db.get(this).isBookmarked(tab.url)) {
-            final String title = tab.web.getTitle();
-            final String url = tab.url;
-            Db.get(this).removeBookmark(url);
-            UndoBar.show(this, "已取消收藏「" + (title == null || title.isEmpty() ? url : title) + "」",
-                    "撤销", () -> Db.get(this).addBookmark(title, url));
+        final Db db = Db.get(this);
+        final Db.Item existing = db.bookmarkByUrl(tab.url);
+        final long[] folder = {existing != null && existing.folder > 0
+                ? existing.folder : Db.ROOT_FOLDER};
+        String startTitle = existing != null && existing.title != null && !existing.title.isEmpty()
+                ? existing.title : tab.web.getTitle();
+        if (startTitle == null || startTitle.isEmpty()) {
+            startTitle = tab.url;
+        }
+
+        final android.app.Dialog dialog = new android.app.Dialog(this);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(24), dp(18), dp(24), dp(6));
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(color(R.color.surface));
+        cardBg.setCornerRadius(dp(16));
+        card.setBackground(cardBg);
+
+        TextView heading = new TextView(this);
+        heading.setText(existing == null ? "添加书签" : "编辑书签");
+        heading.setTextSize(17);
+        heading.setTypeface(null, android.graphics.Typeface.BOLD);
+        heading.setTextColor(color(R.color.on_surface));
+        LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        headingParams.bottomMargin = dp(2);
+        card.addView(heading, headingParams);
+
+        final EditText titleInput = bookmarkField(card, startTitle);
+        final EditText urlInput = bookmarkField(card, tab.url);
+
+        // 分组：与 Via 相同的「根目录」行，点击在同一个卡片里改选分组
+        final TextView folderRow = new TextView(this);
+        folderRow.setTextSize(15);
+        folderRow.setTextColor(color(R.color.on_surface));
+        folderRow.setPadding(0, dp(16), 0, dp(16));
+        folderRow.setText(bookmarkFolderName(db, folder[0]));
+        card.addView(folderRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        addBookmarkLine(card);
+        folderRow.setOnClickListener(v -> chooseBookmarkFolder(folderRow, folder));
+
+        final android.widget.CheckBox pinHome = new android.widget.CheckBox(this);
+        pinHome.setText("添加到主页收藏");
+        pinHome.setTextSize(15);
+        pinHome.setTextColor(color(R.color.on_surface_variant));
+        pinHome.setButtonDrawable(bookmarkCheckIcon());
+        pinHome.setCompoundDrawablePadding(dp(10));
+        pinHome.setPadding(0, dp(12), 0, dp(4));
+        card.addView(pinHome, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        actions.setPadding(0, dp(2), 0, dp(2));
+        TextView cancel = bookmarkAction("取消");
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        TextView confirm = bookmarkAction("确定");
+        confirm.setOnClickListener(v -> {
+            String title = titleInput.getText().toString().trim();
+            String url = urlInput.getText().toString().trim();
+            if (url.isEmpty()) {
+                toast("请输入网址");
+                return;
+            }
+            if (!url.contains("://")) {
+                url = "http://" + url;
+            }
+            String name = title.isEmpty() ? url : title;
+            if (existing != null) {
+                db.updateBookmark(existing.id, name, url);
+            } else {
+                db.addBookmark(name, url, folder[0]);
+            }
+            dialog.dismiss();
+            if (pinHome.isChecked()) {
+                pinHome(new HomeEntry(name, url, true));
+            } else {
+                toast(existing == null ? "已收藏" : "已更新书签");
+            }
+        });
+        actions.addView(cancel);
+        LinearLayout.LayoutParams confirmParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        confirmParams.leftMargin = dp(8);
+        actions.addView(confirm, confirmParams);
+        card.addView(actions, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        dialog.setContentView(card);
+        dialog.show();
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.TRANSPARENT));
+            window.setLayout(Math.max(dp(240),
+                            getResources().getDisplayMetrics().widthPixels - dp(64)),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    /** 对话框里的下划线输入行：无底色、15sp，下方一条细线。 */
+    private EditText bookmarkField(LinearLayout card, String value) {
+        EditText field = new EditText(this);
+        field.setText(value == null ? "" : value);
+        field.setTextSize(15);
+        field.setSingleLine(true);
+        field.setTextColor(color(R.color.on_surface));
+        field.setHintTextColor(color(R.color.on_surface_variant));
+        field.setBackground(null);
+        field.setPadding(0, dp(16), 0, dp(16));
+        card.addView(field, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        addBookmarkLine(card);
+        return field;
+    }
+
+    private void addBookmarkLine(LinearLayout card) {
+        View line = new View(this);
+        line.setBackgroundColor(color(R.color.outline_variant));
+        card.addView(line, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1) / 2)));
+    }
+
+    private TextView bookmarkAction(String label) {
+        TextView view = new TextView(this);
+        view.setText(label);
+        view.setTextSize(15);
+        view.setTextColor(color(R.color.primary));
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(dp(12), dp(10), dp(12), dp(10));
+        return view;
+    }
+
+    private String bookmarkFolderName(Db db, long id) {
+        // 根分组与 Via 一样写成「根目录」，其余分组显示自己的名字
+        if (id == Db.ROOT_FOLDER) {
+            return "根目录";
+        }
+        Db.Folder folder = db.folder(id);
+        return folder == null || folder.name == null || folder.name.isEmpty()
+                ? "根目录" : folder.name;
+    }
+
+    /** 圆形勾选框：未选是灰色圆环，选中是强调色圆点加白勾（与 Via 的同款）。 */
+    private android.graphics.drawable.Drawable bookmarkCheckIcon() {
+        int size = dp(18);
+        GradientDrawable off = new GradientDrawable();
+        off.setShape(GradientDrawable.OVAL);
+        off.setStroke(Math.max(1, dp(1)), color(R.color.outline_variant));
+        off.setColor(0);
+        off.setSize(size, size);
+        GradientDrawable on = new GradientDrawable();
+        on.setShape(GradientDrawable.OVAL);
+        on.setColor(color(R.color.primary));
+        on.setSize(size, size);
+        android.graphics.drawable.StateListDrawable states =
+                new android.graphics.drawable.StateListDrawable();
+        Drawable tick = ContextCompat.getDrawable(this, R.drawable.ic_check);
+        if (tick != null) {
+            tick = tick.mutate();
+            tick.setColorFilter(color(R.color.on_primary), android.graphics.PorterDuff.Mode.SRC_IN);
+            android.graphics.drawable.LayerDrawable layer =
+                    new android.graphics.drawable.LayerDrawable(
+                            new Drawable[]{on, tick});
+            layer.setLayerInset(1, dp(3), dp(3), dp(3), dp(3));
+            states.addState(new int[]{android.R.attr.state_checked}, layer);
         } else {
-            Db.get(this).addBookmark(tab.web.getTitle(), tab.url);
-            toast("已收藏");
+            states.addState(new int[]{android.R.attr.state_checked}, on);
+        }
+        states.addState(new int[]{}, off);
+        return states;
+    }
+
+    /** 分组选择：同一套卡片里列出全部书签分组，点选后回填标题行。 */
+    private void chooseBookmarkFolder(final TextView row, final long[] folder) {
+        final android.app.Dialog dialog = new android.app.Dialog(this);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(24), dp(18), dp(24), dp(18));
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(color(R.color.surface));
+        cardBg.setCornerRadius(dp(16));
+        card.setBackground(cardBg);
+        TextView heading = new TextView(this);
+        heading.setText("选择分组");
+        heading.setTextSize(17);
+        heading.setTypeface(null, android.graphics.Typeface.BOLD);
+        heading.setTextColor(color(R.color.on_surface));
+        card.addView(heading);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, dp(8), 0, 0);
+        for (final Db.Folder item : Db.get(this).folders()) {
+            TextView entry = new TextView(this);
+            entry.setText(bookmarkFolderName(Db.get(this), item.id));
+            entry.setTextSize(15);
+            entry.setTextColor(item.id == folder[0]
+                    ? color(R.color.primary) : color(R.color.on_surface));
+            entry.setPadding(0, dp(14), 0, dp(14));
+            entry.setOnClickListener(v -> {
+                folder[0] = item.id;
+                row.setText(bookmarkFolderName(Db.get(this), item.id));
+                dialog.dismiss();
+            });
+            list.addView(entry, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        scroll.addView(list);
+        card.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        dialog.setContentView(card);
+        dialog.show();
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.TRANSPARENT));
+            window.setLayout(Math.max(dp(240),
+                            getResources().getDisplayMetrics().widthPixels - dp(64)),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
         }
     }
 
@@ -6994,6 +7268,10 @@ public class BrowserActivity extends AppCompatActivity {
     public void onBackPressed() {
         if (customView != null) {
             hideCustomView();
+            return;
+        }
+        if (isFindVisible()) {
+            hideFindBar();
             return;
         }
         if (fullscreen) {

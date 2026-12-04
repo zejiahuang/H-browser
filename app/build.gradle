@@ -16,8 +16,8 @@ android {
         applicationId "com.h.browser"
         minSdk 21
         targetSdk 36
-        versionCode 10
-        versionName "0.6.2"
+        versionCode 11
+        versionName "0.6.3"
         vectorDrawables.useSupportLibrary true
         resConfigs "zh", "zh-rCN", "zh-rTW", "en"
     }

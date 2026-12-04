@@ -41,13 +41,32 @@
 
     <style name="ShapeAppearance.HBrowser.Dialog" parent="">
         <item name="cornerFamily">rounded</item>
-        <item name="cornerSize">24dp</item>
+        <item name="cornerSize">18dp</item>
+    </style>
+
+    <!-- 对话框统一成 Via 的白卡：17sp 标题、15sp 正文、右下文本按钮。
+         这两条样式会被 m3_alert_dialog 直接当 style 使用，所以必须自带布局参数。 -->
+    <style name="TextAppearance.HBrowser.DialogTitle" parent="TextAppearance.Material3.HeadlineSmall">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/on_surface</item>
+    </style>
+
+    <style name="TextAppearance.HBrowser.DialogBody" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textColor">@color/on_surface_variant</item>
     </style>
 
     <style name="ThemeOverlay.HBrowser.GlassDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
-        <item name="colorSurface">@color/dialog_panel</item>
-        <item name="backgroundTint">@color/dialog_panel</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="backgroundTint">@color/surface</item>
         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.HBrowser.Dialog</item>
+        <item name="materialAlertDialogTitleTextStyle">@style/TextAppearance.HBrowser.DialogTitle</item>
+        <item name="materialAlertDialogBodyTextStyle">@style/TextAppearance.HBrowser.DialogBody</item>
     </style>
 
     <style name="Theme.HBrowser.Dialog" parent="Theme.Material3.DayNight.Dialog">

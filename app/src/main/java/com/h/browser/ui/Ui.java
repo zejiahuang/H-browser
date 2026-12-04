@@ -152,7 +152,7 @@ public final class Ui {
         bar.setMinimumHeight(dp(activity, 56));
         bar.setPadding(dp(activity, 4), dp(activity, 4), dp(activity, 12), dp(activity, 4));
         AppCompatImageButton back = new AppCompatImageButton(activity);
-        back.setImageResource(R.drawable.ic_back);
+        back.setImageResource(R.drawable.ic_back_thin);
         back.setBackground(ripple(activity));
         back.setContentDescription("返回");
         back.setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 12), dp(activity, 12));
@@ -206,6 +206,21 @@ public final class Ui {
         TextView view = text(context, label, 13, R.color.primary);
         view.setLetterSpacing(0.02f);
         view.setPadding(dp(context, 26), dp(context, 20), dp(context, 26), dp(context, 8));
+        return view;
+    }
+
+    /** 内页分组标题：与 Via 一致的弱化小字（灰色、12sp、16dp 左缩进）。 */
+    public static TextView sectionMuted(Context context, String label) {
+        TextView view = text(context, label, 12, R.color.on_surface_variant);
+        view.setPadding(dp(context, 16), dp(context, 18), dp(context, 16), dp(context, 6));
+        return view;
+    }
+
+    /** 内页空状态：与 Via 相同的居中小字，不再左对齐。 */
+    public static TextView empty(Context context, String message) {
+        TextView view = text(context, message, 14, R.color.on_surface_variant);
+        view.setGravity(android.view.Gravity.CENTER);
+        view.setPadding(dp(context, 32), dp(context, 48), dp(context, 32), dp(context, 24));
         return view;
     }
 
@@ -322,6 +337,25 @@ public final class Ui {
         bg.setCornerRadius(dp(context, R_MD));
         input.setBackground(bg);
         input.setPadding(dp(context, 16), dp(context, 12), dp(context, 16), dp(context, 12));
+        return input;
+    }
+
+    /** 下划线输入行：与 Via 表单一致的无底色 15sp 输入框，下方一条细线。 */
+    public static EditText fieldLine(LinearLayout container, String hint) {
+        Context context = container.getContext();
+        EditText input = new EditText(context);
+        input.setHint(hint);
+        input.setTextSize(ROW_TITLE);
+        input.setTextColor(color(context, R.color.on_surface));
+        input.setHintTextColor(color(context, R.color.on_surface_variant));
+        input.setBackground(null);
+        input.setPadding(0, dp(context, 14), 0, dp(context, 14));
+        container.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        View line = new View(context);
+        line.setBackgroundColor(color(context, R.color.outline_variant));
+        container.addView(line, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(context, 1) / 2)));
         return input;
     }
 

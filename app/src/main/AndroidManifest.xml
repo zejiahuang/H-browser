@@ -59,7 +59,7 @@
             android:name=".core.SearchActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.HBrowser.Dialog">
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.WEB_SEARCH" />
                 <category android:name="android.intent.category.DEFAULT" />

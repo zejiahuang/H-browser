@@ -73,7 +73,7 @@ public final class Prefs {
         sp.edit().putBoolean("address_top", value).apply();
     }
 
-    /** 标签面板用网格缩略图；默认 false 保持列表现状。 */
+    /** 标签面板用网格缩略图；默认 false 与 Via 一致使用列表。 */
     public static boolean tabsGrid() {
         return sp.getBoolean("tabs_grid", false);
     }
@@ -753,6 +753,36 @@ public final class Prefs {
 
     public static void setIncognitoSecure(boolean value) {
         sp.edit().putBoolean("incognito_secure", value).apply();
+    }
+
+    // ---- 应用内更新 ----
+
+    /** 启动后自动检查新版本，默认开启。 */
+    public static boolean updateAuto() {
+        return sp.getBoolean("update_auto", true);
+    }
+
+    public static void setUpdateAuto(boolean value) {
+        sp.edit().putBoolean("update_auto", value).apply();
+    }
+
+    /** 上次检查更新时间（毫秒），用于 24 小时节流。 */
+    public static long updateLastCheck() {
+        return sp.getLong("update_last_check", 0L);
+    }
+
+    public static void setUpdateLastCheck(long value) {
+        sp.edit().putLong("update_last_check", value).apply();
+    }
+
+    /** 自动检查时选择「本次跳过」的版本号。 */
+    public static String updateSkipVersion() {
+        String value = sp.getString("update_skip_version", "");
+        return value == null ? "" : value;
+    }
+
+    public static void setUpdateSkipVersion(String value) {
+        sp.edit().putString("update_skip_version", value == null ? "" : value).apply();
     }
 
     /** 一次性迁移：把旧键补齐成新键，保证升级后观感不变。 */

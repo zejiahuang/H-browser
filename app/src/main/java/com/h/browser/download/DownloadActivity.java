@@ -6,6 +6,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -27,29 +28,113 @@ import java.util.List;
 public class DownloadActivity extends AppCompatActivity {
 
     private LinearLayout content;
+    private TextView editButton;
+    private boolean editing;
+    private boolean hasItems;
+    private boolean hasRunning;
+    private final android.os.Handler handler = new android.os.Handler(
+            android.os.Looper.getMainLooper());
+    /** 有任务在下载时定时刷新进度。 */
+    private final Runnable refresh = new Runnable() {
+        @Override
+        public void run() {
+            if (isFinishing()) {
+                return;
+            }
+            fill();
+            if (hasRunning) {
+                handler.postDelayed(this, 1500);
+            }
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         LinearLayout root = Ui.screen(this);
-        root.addView(Ui.topBar(this, "下载管理"));
+        root.addView(Ui.topBar(this, "下载"));
         ScrollView scroll = new ScrollView(this);
         content = Ui.column(this);
         content.setPadding(0, 0, 0, Ui.dp(this, 32));
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        // 底部操作条：与 Via 下载页一致，左侧「新建」，右侧「编辑」
+        View divider = new View(this);
+        divider.setBackgroundColor(Ui.color(this, R.color.outline_variant));
+        root.addView(divider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 1) / 2)));
+        LinearLayout bottom = Ui.row(this);
+        bottom.setMinimumHeight(Ui.dp(this, 48));
+        bottom.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
+        bottom.addView(action("新建", this::newDownloadDialog));
+        LinearLayout.LayoutParams spacer = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        bottom.addView(new View(this), spacer);
+        editButton = action("编辑", this::toggleEdit);
+        bottom.addView(editButton);
+        root.addView(bottom, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
         Ui.enterTransition(this);
+    }
+
+    private TextView action(String label, Runnable run) {
+        TextView view = Ui.text(this, label, 15, R.color.on_surface_variant);
+        view.setGravity(android.view.Gravity.CENTER);
+        view.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+        view.setOnClickListener(v -> run.run());
+        view.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 48)));
+        return view;
+    }
+
+    private void toggleEdit() {
+        if (!hasItems) {
+            return;
+        }
+        editing = !editing;
+        editButton.setText(editing ? "完成" : "编辑");
+        fill();
+    }
+
+    private void newDownloadDialog() {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setHint("输入下载链接");
+        input.setSingleLine(true);
+        int pad = Ui.dp(this, 20);
+        input.setPadding(pad, pad, pad, pad);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("新建下载")
+                .setView(input)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("下载", (d, w) -> {
+                    String url = input.getText().toString().trim();
+                    if (!url.isEmpty()) {
+                        Downloader.enqueue(this, url, null, null, null);
+                    }
+                })
+                .show();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         fill();
+        if (hasRunning) {
+            handler.postDelayed(refresh, 1500);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        handler.removeCallbacks(refresh);
     }
 
     private void fill() {
         content.removeAllViews();
+        hasItems = false;
+        hasRunning = false;
         DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
         long[] ids = Downloader.ids(this);
         if (manager == null || ids.length == 0) {
@@ -89,6 +174,10 @@ public class DownloadActivity extends AppCompatActivity {
                 String localUri = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI));
                 String mime = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_MEDIA_TYPE));
                 String summary = statusText(status);
+                if (status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PAUSED
+                        || status == DownloadManager.STATUS_PENDING) {
+                    hasRunning = true;
+                }
                 if (status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PAUSED) {
                     if (total > 0) {
                         summary += " · " + (done * 100 / total) + "%";
@@ -113,7 +202,24 @@ public class DownloadActivity extends AppCompatActivity {
                     showActions(id, fTitle, fStatus, fLocalUri, fMime);
                     return true;
                 });
+                if (editing) {
+                    TextView del = Ui.text(this, "\u00d7", 18, R.color.on_surface_variant);
+                    del.setGravity(android.view.Gravity.CENTER);
+                    del.setOnClickListener(v -> {
+                        try {
+                            if (manager != null) {
+                                manager.remove(id);
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        Downloader.forget(this, id);
+                        fill();
+                    });
+                    item.addView(del, new LinearLayout.LayoutParams(
+                            Ui.dp(this, 40), Ui.dp(this, 48)));
+                }
                 Ui.addRow(content, item);
+                hasItems = true;
             } while (cursor.moveToNext());
         } catch (Throwable t) {
             empty();
@@ -121,6 +227,20 @@ public class DownloadActivity extends AppCompatActivity {
             if (cursor != null) {
                 cursor.close();
             }
+            updateEditState();
+        }
+    }
+
+    /** 空列表时「编辑」不可用，与 Via 的灰色禁用态一致。 */
+    private void updateEditState() {
+        if (editButton == null) {
+            return;
+        }
+        editButton.setEnabled(hasItems);
+        editButton.setAlpha(hasItems ? 0.9f : 0.38f);
+        if (!hasItems) {
+            editing = false;
+            editButton.setText("编辑");
         }
     }
 
@@ -257,9 +377,13 @@ public class DownloadActivity extends AppCompatActivity {
 
     private void empty() {
         content.removeAllViews();
-        TextView view = Ui.text(this, "还没有下载任务。长按网页中的链接或媒体即可下载。",
-                Ui.ROW_SUB, R.color.on_surface_variant);
-        view.setPadding(Ui.dp(this, 26), Ui.dp(this, 16), Ui.dp(this, 26), 0);
+        hasItems = false;
+        updateEditState();
+        // Via 下载页空状态：一个居中的颜文字
+        TextView view = Ui.text(this, "¯\\_(ツ)_/¯", 15, R.color.on_surface_variant);
+        view.setGravity(android.view.Gravity.CENTER);
+        int pad = (int) (getResources().getDisplayMetrics().heightPixels * 0.40f);
+        view.setPadding(Ui.dp(this, 32), pad, Ui.dp(this, 32), 0);
         content.addView(view);
     }
 

@@ -119,6 +119,13 @@ public final class Db extends SQLiteOpenHelper {
         return items.isEmpty() ? null : items.get(0);
     }
 
+    /** 按网址取回书签，供「添加书签」对话框预填与更新。 */
+    public synchronized Item bookmarkByUrl(String url) {
+        List<Item> items = query("SELECT _id,title,url,time,folder FROM bookmarks WHERE url=? LIMIT 1",
+                url == null ? "" : url);
+        return items.isEmpty() ? null : items.get(0);
+    }
+
     public synchronized void updateBookmark(long id, String title, String url) {
         ContentValues values = new ContentValues();
         values.put("title", title == null || title.trim().isEmpty() ? url : title);

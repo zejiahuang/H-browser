@@ -35,31 +35,21 @@ public class SyncActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         int pad = Ui.dp(this, 26);
-        content.addView(Ui.section(this, "服务器"));
+        content.addView(Ui.sectionMuted(this, "服务器"));
         LinearLayout form = Ui.column(this);
-        form.setPadding(pad, Ui.dp(this, 2), pad, Ui.dp(this, 10));
-        url = Ui.field(this, "目录或文件地址，如 https://dav.example.com/backup/");
+        form.setPadding(pad, 0, pad, Ui.dp(this, 10));
+        url = Ui.fieldLine(form, "目录或文件地址，如 https://dav.example.com/backup/");
         url.setText(Prefs.davUrl());
-        user = Ui.field(this, "用户名");
+        user = Ui.fieldLine(form, "用户名");
         user.setText(Prefs.davUser());
-        pass = Ui.field(this, "密码");
+        pass = Ui.fieldLine(form, "密码");
         pass.setText(Prefs.davPass());
-        backupPass = Ui.field(this, "备份口令（可选，用于加密备份文件）");
+        backupPass = Ui.fieldLine(form, "备份口令（可选，用于加密备份文件）");
         backupPass.setText(Prefs.davBackupPass());
         url.setSingleLine(false);
-        int gap = Ui.dp(this, 10);
-        EditText[] fields = {url, user, pass, backupPass};
-        for (int i = 0; i < fields.length; i++) {
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) {
-                params.topMargin = gap;
-            }
-            form.addView(fields[i], params);
-        }
         content.addView(form);
 
-        content.addView(Ui.section(this, "备份与恢复"));
+        content.addView(Ui.sectionMuted(this, "备份与恢复"));
         Ui.addRow(content, Ui.item(this, "保存并备份", "上传设置、书签、脚本与广告规则", () -> {
             save();
             Toast.makeText(this, "备份中…", Toast.LENGTH_SHORT).show();

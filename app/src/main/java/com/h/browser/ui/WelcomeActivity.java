@@ -98,13 +98,9 @@ public class WelcomeActivity extends AppCompatActivity {
 
         primary = new TextView(this);
         primary.setTextSize(16);
-        primary.setTypeface(primary.getTypeface(), android.graphics.Typeface.BOLD);
         primary.setGravity(Gravity.CENTER);
-        primary.setTextColor(Ui.color(this, R.color.on_primary));
-        GradientDrawable primaryBg = new GradientDrawable();
-        primaryBg.setColor(Ui.primary(this));
-        primaryBg.setCornerRadius(Ui.dp(this, 26));
-        primary.setBackground(primaryBg);
+        primary.setTextColor(Ui.primary(this));
+        primary.setBackground(Ui.ripple(this));
         primary.setOnClickListener(v -> {
             if (page < PAGES - 1) {
                 pager.goTo(page + 1);
@@ -127,24 +123,23 @@ public class WelcomeActivity extends AppCompatActivity {
         LinearLayout content = pageContent();
         content.addView(pageIcon(R.drawable.ic_shield_check));
 
-        TextView title = Ui.text(this, "欢迎使用氢浏览器", 25, R.color.on_surface);
-        title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+        TextView title = Ui.text(this, "欢迎使用氢浏览器", 20, R.color.on_surface);
         title.setGravity(Gravity.CENTER);
         content.addView(title, wrap());
 
         TextView body = Ui.text(this,
                 "轻量、无广告、无遥测。浏览记录、书签与密码只保存在本机，密码库由系统密钥加密。",
-                15, R.color.on_surface_variant);
+                14, R.color.on_surface_variant);
         body.setGravity(Gravity.CENTER);
         content.addView(body, marginWrap(0, 12, 0, 18));
 
-        LinearLayout card = Ui.card(this);
-        card.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
+        LinearLayout card = Ui.column(this);
+        card.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
         card.addView(Ui.text(this, "设为默认浏览器", 15, R.color.on_surface));
         TextView cardBody = Ui.text(this,
                 "在其他应用里点开链接时，氢浏览器会直接接手。随时可以在系统设置里改回。",
                 13, R.color.on_surface_variant);
-        card.addView(cardBody, marginWrap(0, 6, 0, 12));
+        card.addView(cardBody, marginWrap(0, 6, 0, 10));
         TextView open = outlineButton("去系统设置");
         open.setOnClickListener(v -> openDefaultSettings());
         card.addView(open, new LinearLayout.LayoutParams(
@@ -158,13 +153,12 @@ public class WelcomeActivity extends AppCompatActivity {
         LinearLayout content = pageContent();
         content.addView(pageIcon(R.drawable.ic_search));
 
-        TextView title = Ui.text(this, "选择搜索引擎", 25, R.color.on_surface);
-        title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+        TextView title = Ui.text(this, "选择搜索引擎", 20, R.color.on_surface);
         title.setGravity(Gravity.CENTER);
         content.addView(title, wrap());
         TextView body = Ui.text(this,
                 "地址栏里输入的不是网址时，会用这里的选择去搜索；输入时还会显示 Bing 联想词，可随时在设置里关闭。",
-                15, R.color.on_surface_variant);
+                14, R.color.on_surface_variant);
         body.setGravity(Gravity.CENTER);
         content.addView(body, marginWrap(0, 10, 0, 18));
 
@@ -188,17 +182,16 @@ public class WelcomeActivity extends AppCompatActivity {
         LinearLayout content = pageContent();
         content.addView(pageIcon(R.drawable.ic_tune));
 
-        TextView title = Ui.text(this, "地址栏与外观", 25, R.color.on_surface);
-        title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+        TextView title = Ui.text(this, "地址栏与外观", 20, R.color.on_surface);
         title.setGravity(Gravity.CENTER);
         content.addView(title, wrap());
         TextView body = Ui.text(this,
                 "地址栏在底部更好按，置顶更接近桌面习惯；皮肤决定主页的配色，之后都能在设置里改。",
-                15, R.color.on_surface_variant);
+                14, R.color.on_surface_variant);
         body.setGravity(Gravity.CENTER);
         content.addView(body, marginWrap(0, 10, 0, 16));
 
-        content.addView(Ui.section(this, "地址栏位置"));
+        content.addView(Ui.sectionMuted(this, "地址栏位置"));
         LinearLayout positionList = Ui.column(this);
         boolean top = Prefs.addressTop();
         Choice bottom = choiceRow("底部", null, !top);
@@ -217,7 +210,7 @@ public class WelcomeActivity extends AppCompatActivity {
         positionList.addView(topRow.row);
         content.addView(positionList, wrap());
 
-        content.addView(Ui.section(this, "皮肤"));
+        content.addView(Ui.sectionMuted(this, "皮肤"));
         LinearLayout skinList = Ui.column(this);
         String skin = Prefs.skinId();
         for (Skins.Skin item : Skins.ALL) {
@@ -250,19 +243,16 @@ public class WelcomeActivity extends AppCompatActivity {
         return scroll;
     }
 
+    /** 引导页图标：Via 式的素色小图标，不再用带底色的圆形。 */
     private View pageIcon(int res) {
-        android.widget.FrameLayout host = new android.widget.FrameLayout(this);
-        host.setBackground(circle(Ui.dp(this, 76), 0x1F00A7B5));
         ImageView icon = new ImageView(this);
         icon.setImageResource(res);
-        icon.setColorFilter(Ui.primary(this));
-        host.addView(icon, new android.widget.FrameLayout.LayoutParams(
-                Ui.dp(this, 34), Ui.dp(this, 34), Gravity.CENTER));
+        icon.setColorFilter(Ui.color(this, R.color.on_surface_variant));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                Ui.dp(this, 76), Ui.dp(this, 76));
-        params.bottomMargin = Ui.dp(this, 18);
-        host.setLayoutParams(params);
-        return host;
+                Ui.dp(this, 30), Ui.dp(this, 30));
+        params.bottomMargin = Ui.dp(this, 14);
+        icon.setLayoutParams(params);
+        return icon;
     }
 
     private Choice choiceRow(String label, Integer dotColor, boolean checked) {
@@ -296,18 +286,15 @@ public class WelcomeActivity extends AppCompatActivity {
         }
     }
 
+    /** 文字按钮：Via 的清空/编辑这类动作都用纯文字，不再画描边胶囊。 */
     private TextView outlineButton(String label) {
         TextView button = new TextView(this);
         button.setText(label);
-        button.setTextSize(14);
-        button.setGravity(Gravity.CENTER);
+        button.setTextSize(15);
+        button.setGravity(Gravity.CENTER_VERTICAL);
         button.setTextColor(Ui.primary(this));
-        button.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.TRANSPARENT);
-        bg.setCornerRadius(Ui.dp(this, 19));
-        bg.setStroke(Math.max(1, Ui.dp(this, 1)), 0x5500A7B5);
-        button.setBackground(bg);
+        button.setPadding(0, 0, Ui.dp(this, 4), 0);
+        button.setBackground(Ui.ripple(this));
         return button;
     }
 

@@ -26,9 +26,9 @@ import java.util.Set;
 public final class MenuDefs {
 
     public static final String CUSTOMIZE_ID = "menu_customize";
-    public static final int COLUMNS = 4;
-    public static final int PAGE_SIZE = 12;
-    public static final int SIMPLE_COUNT = 8;
+    public static final int COLUMNS = 5;
+    public static final int PAGE_SIZE = 10;
+    public static final int SIMPLE_COUNT = 10;
 
     public static final class Item {
         public final String id;

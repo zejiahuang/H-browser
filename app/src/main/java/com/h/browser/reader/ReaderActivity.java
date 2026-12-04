@@ -156,7 +156,7 @@ public class ReaderActivity extends AppCompatActivity {
         TextView view = new TextView(this);
         view.setText("目录");
         view.setTextSize(15);
-        view.setTextColor(Ui.color(this, R.color.primary));
+        view.setTextColor(Ui.color(this, R.color.on_surface));
         view.setGravity(Gravity.CENTER);
         view.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
         view.setBackground(Ui.ripple(this));
@@ -267,7 +267,7 @@ public class ReaderActivity extends AppCompatActivity {
         view.setGravity(Gravity.CENTER);
         view.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
         view.setBackground(Ui.ripple(this));
-        view.setTextColor(Ui.color(this, R.color.primary));
+        view.setTextColor(Ui.color(this, R.color.on_surface));
         view.setOnClickListener(v -> action.run());
         return view;
     }
